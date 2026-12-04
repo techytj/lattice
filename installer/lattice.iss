@@ -2,7 +2,7 @@
 ; Per-user install: no admin prompt, lives in %LOCALAPPDATA%\Programs\Lattice.
 
 #define AppName "Lattice"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 #define AppExe "lattice.exe"
 
 [Setup]
@@ -10,7 +10,7 @@ AppId={{6F1C2A8E-5B7D-4E39-9C1A-4C4154544943}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-AppPublisher=Lattice
+AppPublisher=TechyTJ
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -38,10 +38,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "..\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Comment: "Automatic tiling for Windows"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--settings"; Comment: "Automatic tiling for Windows"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
@@ -51,7 +52,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 Root: HKCU; Subkey: "Software\Lattice"; Flags: uninsdeletekey
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Start Lattice now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Parameters: "--settings"; Description: "Start Lattice and open Settings"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; Settings in %APPDATA%\Lattice are kept so a reinstall remembers them.

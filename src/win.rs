@@ -117,6 +117,7 @@ const SHELL_CLASSES: &[&str] = &[
     "#32768",
     "LatticeMain",
     "LatticeOSD",
+    "LatticeSettings",
 ];
 
 /// Is this an ordinary top-level app window that a tiler could manage?
@@ -257,6 +258,11 @@ pub struct Monitor {
     pub key: String,
     pub work: Rect,
     pub scale: f32,
+    /// Friendly name, e.g. "DELL U2720Q" (falls back to the device name).
+    pub name: String,
+    pub primary: bool,
+    /// Whole monitor, including the taskbar.
+    pub bounds: Rect,
 }
 
 fn monitor_info(m: HMONITOR) -> Option<Monitor> {
@@ -268,10 +274,27 @@ fn monitor_info(m: HMONITOR) -> Option<Monitor> {
         }
         let (mut dx, mut dy) = (96u32, 96u32);
         GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        let key = from_wide(&mi.szDevice);
+        let mut dd: DISPLAY_DEVICEW = std::mem::zeroed();
+        dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
+        let name = if EnumDisplayDevicesW(mi.szDevice.as_ptr(), 0, &mut dd, 0) != 0 {
+            from_wide(&dd.DeviceString)
+        } else {
+            String::new()
+        };
+        let name = if name.is_empty() || name.starts_with("Generic") {
+            let n: String = key.chars().filter(|c| c.is_ascii_digit()).collect();
+            format!("Display {n}")
+        } else {
+            name
+        };
         Some(Monitor {
-            key: from_wide(&mi.szDevice),
+            key,
             work: rect_from(&mi.monitorInfo.rcWork),
             scale: dx as f32 / 96.0,
+            name,
+            primary: mi.monitorInfo.dwFlags & 1 != 0,
+            bounds: rect_from(&mi.monitorInfo.rcMonitor),
         })
     }
 }

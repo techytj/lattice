@@ -1,8 +1,12 @@
-//! The tiling state: which windows are managed, their order, and per-monitor layouts.
+//! The tiling state: managed windows, and one "surface" (layout + its state) per
+//! monitor — and per virtual desktop when that option is on, like Krohnkite.
 
-use crate::config::{Action, Config};
-use crate::layout::{self, Layout, Params, Rect};
+use crate::columns::Columns;
+use crate::config::{Action, Config, Dir};
+use crate::dwindle::{Axis, Dwindle, Id};
+use crate::layout::{self, neighbor, Layout, Params, Rect};
 use crate::win::{self, Monitor};
+use crate::vd;
 use std::collections::HashMap;
 use windows_sys::Win32::Foundation::HWND;
 
@@ -15,45 +19,131 @@ pub struct Managed {
     /// Where it was before we first tiled it, restored when it's floated.
     pub original: Rect,
     pub zoomed: bool,
+    /// Bumped each time the window gets focus (newest = highest).
+    pub focus: u64,
 }
 
 #[derive(Clone)]
-pub struct MonState {
+pub struct Surface {
     pub layout: Layout,
     pub ratio: f32,
     pub masters: usize,
+    /// Rotation for the simple layouts (0 = master left, 1 top, 2 right, 3 bottom).
+    pub orient: u8,
+    pub tree: Dwindle,
+    pub cols: Columns,
+    /// Window ids in the order they were last laid out (for next/previous focus).
+    pub order: Vec<Id>,
 }
 
 pub struct Tiler {
     pub cfg: Config,
     pub enabled: bool,
     pub wins: Vec<Managed>,
-    pub mons: HashMap<String, MonState>,
+    pub surfaces: HashMap<String, Surface>,
     pub drag: Option<(HWND, Rect)>,
+    clock: u64,
+    desktop: String,
+    /// Monitor picked by "focus monitor" when it has no windows to focus.
+    mon_override: Option<String>,
 }
 
-/// What the UI layer should do after an action.
 pub enum Feedback {
     None,
     Osd(String),
 }
 
-impl Tiler {
-    pub fn new(cfg: Config, enabled: bool) -> Self {
-        Tiler { cfg, enabled, wins: vec![], mons: HashMap::new(), drag: None }
-    }
+pub fn id(h: HWND) -> Id {
+    h as usize
+}
 
-    fn mon_state(&mut self, key: &str) -> &mut MonState {
-        let cfg = &self.cfg;
-        self.mons.entry(key.to_string()).or_insert_with(|| MonState {
+impl Surface {
+    fn new(cfg: &Config) -> Surface {
+        Surface {
             layout: cfg.default_layout(),
             ratio: cfg.master_ratio,
             masters: cfg.master_count,
-        })
+            orient: 0,
+            tree: Dwindle::default(),
+            cols: Columns::default(),
+            order: vec![],
+        }
+    }
+}
+
+/// Lay out `ids` with a surface's layout. Pure apart from the surface's own state.
+fn compute(s: &mut Surface, eff: Layout, area: Rect, ids: &[Id], rank: &HashMap<Id, u64>, cfg: &Config, stair: i32) -> Vec<(Id, Rect)> {
+    let rank_of = |x: Id| rank.get(&x).copied().unwrap_or(0);
+    match eff {
+        Layout::Floating => vec![],
+        Layout::BTree => {
+            s.tree.sync(ids, rank_of, cfg.new_window_position == "first");
+            s.tree.geometry(area)
+        }
+        Layout::Columns => {
+            s.cols.sync(ids, rank_of, cfg.columns_count);
+            s.cols.geometry(area)
+        }
+        _ => {
+            let p = Params { ratio: s.ratio, masters: s.masters, stair_step: stair };
+            ids.iter().copied().zip(layout::arrange_oriented(eff, area, ids.len(), &p, s.orient)).collect()
+        }
+    }
+}
+
+impl Tiler {
+    pub fn new(cfg: Config, enabled: bool) -> Self {
+        Tiler {
+            cfg,
+            enabled,
+            wins: vec![],
+            surfaces: HashMap::new(),
+            drag: None,
+            clock: 1,
+            desktop: String::new(),
+            mon_override: None,
+        }
     }
 
-    pub fn layout_of(&mut self, key: &str) -> Layout {
-        self.mon_state(key).layout
+    // ------------------------------------------------------------ surfaces
+
+    pub fn surface_key(&self, mon: &str) -> String {
+        if self.cfg.layout_per_desktop && !self.desktop.is_empty() {
+            format!("{mon}|{}", self.desktop)
+        } else {
+            mon.to_string()
+        }
+    }
+
+    fn surface(&mut self, mon: &str) -> &mut Surface {
+        let key = self.surface_key(mon);
+        let cfg = &self.cfg;
+        self.surfaces.entry(key).or_insert_with(|| Surface::new(cfg))
+    }
+
+    pub fn layout_of(&mut self, mon: &str) -> Layout {
+        self.surface(mon).layout
+    }
+
+    /// The layout actually in use on `mon` right now (window-count rules applied).
+    fn effective(&mut self, mon: &str) -> Layout {
+        let n = self.tiled_on(mon).len();
+        let base = self.surface(mon).layout;
+        if base == Layout::Floating {
+            return base;
+        }
+        self.cfg.layout_for_count(n).unwrap_or(base)
+    }
+
+    /// Work out which virtual desktop is showing, from a visible managed window.
+    fn refresh_desktop(&mut self) {
+        let fg = win::foreground();
+        let probe = std::iter::once(fg)
+            .chain(self.wins.iter().map(|w| w.hwnd))
+            .find(|&h| self.index_of(h).is_some() && win::visible(h) && !win::minimized(h) && !win::cloaked(h));
+        if let Some(d) = probe.and_then(vd::desktop_of) {
+            self.desktop = d;
+        }
     }
 
     pub fn index_of(&self, h: HWND) -> Option<usize> {
@@ -65,7 +155,7 @@ impl Tiler {
     fn rule_hit(list: &[String], value: &str, substring: bool) -> bool {
         let v = value.to_ascii_lowercase();
         list.iter().any(|r| {
-            let r = r.to_ascii_lowercase();
+            let r = r.trim().to_ascii_lowercase();
             if substring { !r.is_empty() && v.contains(&r) } else { r == v }
         })
     }
@@ -79,16 +169,17 @@ impl Tiler {
         let title = win::title(h);
         let exe = win::exe_name(h);
         let c = &self.cfg;
-        if c.ignore_classes.iter().any(|x| *x == cls)
+        if c.ignore_classes.iter().any(|x| x.trim() == cls)
             || Self::rule_hit(&c.ignore_exes, &exe, false)
             || Self::rule_hit(&c.ignore_titles, &title, true)
         {
             return false;
         }
-        let floating = !win::resizable(h)
-            || c.float_classes.iter().any(|x| *x == cls)
+        let floating = (c.float_dialogs && (!win::resizable(h) || cls == "#32770"))
+            || c.float_classes.iter().any(|x| x.trim() == cls)
             || Self::rule_hit(&c.float_exes, &exe, false)
             || Self::rule_hit(&c.float_titles, &title, true);
+        self.clock += 1;
         let w = Managed {
             hwnd: h,
             mon: win::monitor_of_window(h),
@@ -96,11 +187,15 @@ impl Tiler {
             tile: None,
             original: win::visual_rect(h),
             zoomed: win::maximized(h),
+            focus: self.clock,
         };
-        if self.cfg.new_window_as_master {
-            self.wins.insert(0, w);
-        } else {
-            self.wins.push(w);
+        match self.cfg.new_window_position.as_str() {
+            "first" => self.wins.insert(0, w),
+            "second" => {
+                let at = self.wins.iter().position(|x| x.mon == w.mon).map(|i| i + 1).unwrap_or(self.wins.len());
+                self.wins.insert(at, w);
+            }
+            _ => self.wins.push(w),
         }
         true
     }
@@ -111,17 +206,25 @@ impl Tiler {
         self.wins.len() != before
     }
 
+    pub fn focused(&mut self, h: HWND) {
+        if let Some(i) = self.index_of(h) {
+            self.clock += 1;
+            self.wins[i].focus = self.clock;
+            self.mon_override = None;
+            if let Some(d) = vd::desktop_of(h) {
+                self.desktop = d;
+            }
+        }
+    }
+
     /// Re-read every top-level window: pick up new ones, drop dead/hidden ones.
     pub fn rescan(&mut self) {
         self.wins.retain(|w| win::alive(w.hwnd) && win::visible(w.hwnd));
-        // EnumWindows is topmost-first; add bottom-up so the front window ends up last
-        // (and therefore in the stack, not stealing the master slot).
         for h in win::top_level_windows().into_iter().rev() {
             self.consider(h);
         }
     }
 
-    /// Point windows on unplugged monitors at whatever monitor they now sit on.
     pub fn fix_monitors(&mut self, mons: &[Monitor]) {
         for w in &mut self.wins {
             if !mons.iter().any(|m| m.key == w.mon) {
@@ -145,21 +248,24 @@ impl Tiler {
         win::alive(w.hwnd) && win::visible(w.hwnd) && !win::minimized(w.hwnd) && !win::cloaked(w.hwnd)
     }
 
-    /// Indices into `wins` of the windows currently tiled on monitor `key`, in order.
-    fn tiled_on(&self, key: &str) -> Vec<usize> {
-        (0..self.wins.len()).filter(|&i| self.wins[i].mon == key && Self::tileable_now(&self.wins[i])).collect()
+    fn tiled_on(&self, mon: &str) -> Vec<usize> {
+        (0..self.wins.len()).filter(|&i| self.wins[i].mon == mon && Self::tileable_now(&self.wins[i])).collect()
     }
 
-    fn focusable_on(&self, key: &str) -> Vec<usize> {
-        (0..self.wins.len()).filter(|&i| self.wins[i].mon == key && Self::focusable_now(&self.wins[i])).collect()
+    fn focusable_on(&self, mon: &str) -> Vec<usize> {
+        (0..self.wins.len()).filter(|&i| self.wins[i].mon == mon && Self::focusable_now(&self.wins[i])).collect()
     }
 
-    fn area(&self, m: &Monitor) -> Rect {
-        let half_gap = (self.cfg.gap as f32 * m.scale / 2.0).round() as i32;
-        let outer = (self.cfg.outer_gap as f32 * m.scale).round() as i32;
-        // Inset by (outer - gap/2) here, then every tile by gap/2: edges get `outer`,
-        // neighbours get `gap` between them.
-        m.work.inset(outer - half_gap)
+    /// The usable area for `n` windows on `m`, and half the inner gap.
+    fn area(&self, m: &Monitor, n: usize) -> (Rect, i32) {
+        if n == 1 && self.cfg.sole_window_no_gaps {
+            return (m.work, 0);
+        }
+        let px = |v: i32| (v as f32 * m.scale).round() as i32;
+        let half = px(self.cfg.gap) / 2;
+        let (l, t, r, b) = (px(self.cfg.gap_left) - half, px(self.cfg.gap_top) - half, px(self.cfg.gap_right) - half, px(self.cfg.gap_bottom) - half);
+        let w = m.work;
+        (Rect::new(w.x + l, w.y + t, (w.w - l - r).max(50), (w.h - t - b).max(50)), half)
     }
 
     pub fn retile(&mut self) {
@@ -168,25 +274,49 @@ impl Tiler {
         }
         let mons = win::monitors();
         self.fix_monitors(&mons);
+        self.refresh_desktop();
+        let rank: HashMap<Id, u64> = self.wins.iter().map(|w| (id(w.hwnd), w.focus)).collect();
         for m in &mons {
-            let st = self.mon_state(&m.key).clone();
             let idx = self.tiled_on(&m.key);
-            if st.layout == Layout::Floating {
-                continue;
-            }
-            let p = Params {
-                ratio: st.ratio,
-                masters: st.masters,
-                stair_step: (self.cfg.stair_step as f32 * m.scale).round() as i32,
-            };
-            let rects = layout::arrange(st.layout, self.area(m), idx.len(), &p);
-            let half_gap = (self.cfg.gap as f32 * m.scale / 2.0).round() as i32;
-            for (i, r) in idx.iter().zip(rects) {
-                let r = r.inset(half_gap);
-                self.wins[*i].tile = Some(r);
-                win::place(self.wins[*i].hwnd, r);
+            let ids: Vec<Id> = idx.iter().map(|&i| id(self.wins[i].hwnd)).collect();
+            let eff = self.effective(&m.key);
+            let (area, half) = self.area(m, ids.len());
+            let stair = (self.cfg.stair_step as f32 * m.scale).round() as i32;
+            let key = self.surface_key(&m.key);
+            let cfg = self.cfg.clone();
+            let s = self.surfaces.entry(key).or_insert_with(|| Surface::new(&cfg));
+            let rects = compute(s, eff, area, &ids, &rank, &cfg, stair);
+            s.order = rects.iter().map(|(i, _)| *i).collect();
+            for (wid, r) in rects {
+                if let Some(i) = self.wins.iter().position(|w| id(w.hwnd) == wid) {
+                    let r = r.inset(half);
+                    self.wins[i].tile = Some(r);
+                    win::place(self.wins[i].hwnd, r);
+                }
             }
         }
+    }
+
+    /// Rectangles for the Settings previews: `n` windows opened one after another
+    /// on a 16:9 screen with the current gaps. Returns visible-frame rects.
+    pub fn preview(cfg: &Config, layout: Layout, n: usize, ratio: f32, masters: usize, w: i32, h: i32) -> Vec<Rect> {
+        let screen = Rect::new(0, 0, w, h);
+        let mon = Monitor { key: String::new(), work: screen, scale: 1.0, name: String::new(), primary: true, bounds: screen };
+        let t = Tiler::new(cfg.clone(), true);
+        let (area, half) = t.area(&mon, n);
+        let mut s = Surface::new(cfg);
+        s.ratio = ratio;
+        s.masters = masters;
+        let mut rank = HashMap::new();
+        let mut out = vec![];
+        // Open them one at a time so stateful layouts grow the way they really do.
+        for k in 1..=n {
+            rank.insert(k, k as u64);
+            let ids: Vec<Id> = (1..=k).collect();
+            out = compute(&mut s, layout, area, &ids, &rank, cfg, cfg.stair_step);
+        }
+        out.sort_by_key(|(i, _)| *i);
+        out.into_iter().map(|(_, r)| r.inset(half)).collect()
     }
 
     // ------------------------------------------------------------ mouse
@@ -205,22 +335,44 @@ impl Tiler {
             return false;
         }
         let now = win::visual_rect(h);
-        let resized = (now.w - start.w).abs() > 2 || (now.h - start.h).abs() > 2;
         if self.wins[i].floating {
             self.wins[i].mon = win::monitor_of_window(h);
             return false;
         }
-        let key = self.wins[i].mon.clone();
-        if resized {
-            let st = self.mon_state(&key).clone();
-            if st.layout == Layout::Tile {
-                if let Some(m) = win::monitors().into_iter().find(|m| m.key == key) {
-                    let area = self.area(&m);
-                    let pos = self.tiled_on(&key).iter().position(|&j| j == i).unwrap_or(0);
-                    let edge = if pos < st.masters { now.right() } else { now.x };
-                    let ratio = (edge - area.x) as f32 / area.w as f32;
-                    self.mon_state(&key).ratio = ratio.clamp(0.1, 0.9);
+        let mon = self.wins[i].mon.clone();
+        let wid = id(h);
+        let dw = now.w - start.w;
+        let dh_ = now.h - start.h;
+        if dw.abs() > 2 || dh_.abs() > 2 {
+            let Some(m) = win::monitors().into_iter().find(|m| m.key == mon) else { return true };
+            let n = self.tiled_on(&mon).len();
+            let (area, _) = self.area(&m, n);
+            let eff = self.effective(&mon);
+            let pos = self.surface(&mon).order.iter().position(|&x| x == wid).unwrap_or(0);
+            let s = self.surface(&mon);
+            match eff {
+                Layout::BTree => {
+                    if dw.abs() > 2 {
+                        s.tree.adjust(wid, Axis::H, dw as f32 / area.w as f32);
+                    }
+                    if dh_.abs() > 2 {
+                        s.tree.adjust(wid, Axis::V, dh_ as f32 / area.h as f32);
+                    }
                 }
+                Layout::Columns => {
+                    let across_w = s.cols.width_is_across();
+                    if dw.abs() > 2 {
+                        s.cols.resize(wid, across_w, dw > 0);
+                    }
+                    if dh_.abs() > 2 {
+                        s.cols.resize(wid, !across_w, dh_ > 0);
+                    }
+                }
+                Layout::Tile if s.orient == 0 => {
+                    let edge = if pos < s.masters { now.right() } else { now.x };
+                    s.ratio = ((edge - area.x) as f32 / area.w as f32).clamp(0.1, 0.9);
+                }
+                _ => {}
             }
             return true;
         }
@@ -231,20 +383,21 @@ impl Tiler {
             .tiled_on(&target_mon)
             .into_iter()
             .find(|&j| j != i && self.wins[j].tile.is_some_and(|r| r.contains(cx, cy)));
-        if target_mon != key {
+        if target_mon != mon {
             self.wins[i].mon = target_mon;
-            if let Some(j) = hit {
-                let w = self.wins.remove(i);
-                let j = if j > i { j - 1 } else { j };
-                self.wins.insert(j, w);
+            return true;
+        }
+        if let Some(j) = hit {
+            let other = id(self.wins[j].hwnd);
+            match self.effective(&mon) {
+                Layout::BTree => self.surface(&mon).tree.swap(wid, other),
+                Layout::Columns => self.surface(&mon).cols.swap(wid, other),
+                _ => self.wins.swap(i, j),
             }
-        } else if let Some(j) = hit {
-            self.wins.swap(i, j);
         }
         true
     }
 
-    /// Track maximize/restore so a restored window drops back into its tile.
     pub fn location_changed(&mut self, h: HWND) -> bool {
         let Some(i) = self.index_of(h) else { return false };
         let z = win::maximized(h);
@@ -259,6 +412,9 @@ impl Tiler {
 
     /// The monitor the user is working on: the focused window's, else the cursor's.
     pub fn active_monitor(&self) -> String {
+        if let Some(m) = &self.mon_override {
+            return m.clone();
+        }
         let fg = win::foreground();
         match self.index_of(fg) {
             Some(i) => self.wins[i].mon.clone(),
@@ -269,7 +425,7 @@ impl Tiler {
         }
     }
 
-    fn neighbour_monitor(&self, key: &str, delta: i32) -> Option<Monitor> {
+    fn monitor_by_list(&self, key: &str, delta: i32) -> Option<Monitor> {
         let mons = win::monitors();
         if mons.len() < 2 {
             return None;
@@ -279,71 +435,235 @@ impl Tiler {
         Some(mons[((pos + delta) % n + n) as usize % n as usize].clone())
     }
 
-    pub fn set_layout(&mut self, key: &str, l: Layout) -> Feedback {
-        self.mon_state(key).layout = l;
+    fn monitor_in_dir(&self, key: &str, dir: Dir) -> Option<Monitor> {
+        let mons = win::monitors();
+        let from = mons.iter().find(|m| m.key == key)?.bounds;
+        let cands: Vec<(usize, Rect)> = mons.iter().enumerate().filter(|(_, m)| m.key != key).map(|(i, m)| (i, m.bounds)).collect();
+        neighbor(from, &cands, dir).map(|i| mons[i].clone())
+    }
+
+    fn follow_mouse(&self, h: HWND) {
+        if self.cfg.mouse_follows_focus != "off" {
+            let r = win::visual_rect(h);
+            win::set_cursor(r.cx(), r.cy());
+        }
+    }
+
+    fn focus_window(&mut self, h: HWND) {
+        win::focus(h);
+        self.focused(h);
+        self.follow_mouse(h);
+    }
+
+    /// Move to an empty monitor: park the cursor there and treat it as active.
+    fn focus_empty_monitor(&mut self, m: &Monitor) {
+        win::set_cursor(m.work.cx(), m.work.cy());
+        self.mon_override = Some(m.key.clone());
+    }
+
+    /// Give `mon` a window coming in from `dir`, placing it on the near side when we can.
+    fn send_to_monitor(&mut self, i: usize, m: &Monitor) {
+        let h = self.wins[i].hwnd;
+        self.wins[i].mon = m.key.clone();
+        if self.wins[i].floating || self.layout_of(&m.key) == Layout::Floating {
+            let r = win::visual_rect(h);
+            let (w, hh) = (r.w.min(m.work.w), r.h.min(m.work.h));
+            win::place(h, Rect::new(m.work.x + (m.work.w - w) / 2, m.work.y + (m.work.h - hh) / 2, w, hh));
+        }
+        self.retile();
+        win::focus(h);
+        self.follow_mouse(h);
+    }
+
+    pub fn set_layout(&mut self, mon: &str, l: Layout) -> Feedback {
+        self.surface(mon).layout = l;
         self.retile();
         Feedback::Osd(l.name().into())
     }
 
     pub fn act(&mut self, a: Action) -> Feedback {
-        let key = self.active_monitor();
+        let mon = self.active_monitor();
         let fg = win::foreground();
-        let cur = self.index_of(fg);
+        let cur = self.index_of(fg).filter(|&i| self.wins[i].mon == mon);
+        let wid = cur.map(|i| id(self.wins[i].hwnd));
+        let eff = self.effective(&mon);
         match a {
-            Action::ToggleEnabled => unreachable!("handled by the app"),
+            Action::ToggleEnabled | Action::OpenSettings => {}
             Action::FocusNext | Action::FocusPrev => {
-                let list = self.focusable_on(&key);
+                let order = self.surface(&mon).order.clone();
+                let mut list: Vec<usize> = order.iter().filter_map(|&x| self.wins.iter().position(|w| id(w.hwnd) == x)).filter(|&i| Self::focusable_now(&self.wins[i])).collect();
+                for i in self.focusable_on(&mon) {
+                    if !list.contains(&i) {
+                        list.push(i);
+                    }
+                }
                 if list.is_empty() {
                     return Feedback::None;
                 }
                 let d = if a == Action::FocusNext { 1 } else { -1 };
-                let pos = cur.and_then(|c| list.iter().position(|&j| j == c));
                 let n = list.len() as i32;
-                let next = match pos {
+                let next = match cur.and_then(|c| list.iter().position(|&j| j == c)) {
                     Some(p) => ((p as i32 + d) % n + n) % n,
                     None => 0,
                 };
-                win::focus(self.wins[list[next as usize]].hwnd);
+                let h = self.wins[list[next as usize]].hwnd;
+                self.focus_window(h);
             }
-            Action::SwapNext | Action::SwapPrev => {
-                let list = self.tiled_on(&key);
-                if let Some(p) = cur.and_then(|c| list.iter().position(|&j| j == c)) {
-                    let n = list.len() as i32;
-                    let d = if a == Action::SwapNext { 1 } else { -1 };
-                    let q = ((p as i32 + d) % n + n) % n;
-                    self.wins.swap(list[p], list[q as usize]);
-                    self.retile();
-                }
-            }
-            Action::SetMaster => {
-                let list = self.tiled_on(&key);
-                if let (Some(c), Some(&first)) = (cur, list.first()) {
-                    if list.contains(&c) && c != first {
-                        let w = self.wins.remove(c);
-                        self.wins.insert(first, w);
-                        self.retile();
+            Action::Focus(dir) => {
+                let from = match cur {
+                    Some(c) => win::visual_rect(self.wins[c].hwnd),
+                    None => {
+                        let (x, y) = win::cursor();
+                        Rect::new(x, y, 1, 1)
+                    }
+                };
+                let cands: Vec<(HWND, Rect)> = self.focusable_on(&mon).into_iter().filter(|&i| Some(i) != cur).map(|i| (self.wins[i].hwnd, win::visual_rect(self.wins[i].hwnd))).collect();
+                if let Some(h) = neighbor(from, &cands, dir) {
+                    self.focus_window(h);
+                } else if self.cfg.focus_crosses_monitors {
+                    if let Some(m) = self.monitor_in_dir(&mon, dir) {
+                        let cands: Vec<(HWND, Rect)> = self.focusable_on(&m.key).into_iter().map(|i| (self.wins[i].hwnd, win::visual_rect(self.wins[i].hwnd))).collect();
+                        // Enter the other monitor at the edge nearest to where we came from.
+                        let entry = match neighbor(from, &cands, dir) {
+                            Some(h) => Some(h),
+                            None => cands.first().map(|c| c.0),
+                        };
+                        match entry {
+                            Some(h) => self.focus_window(h),
+                            None => self.focus_empty_monitor(&m),
+                        }
                     }
                 }
             }
-            Action::ShrinkMaster | Action::GrowMaster => {
-                let d = if a == Action::GrowMaster { 0.05 } else { -0.05 };
-                let st = self.mon_state(&key);
-                st.ratio = (st.ratio + d).clamp(0.1, 0.9);
+            Action::Move(dir) => {
+                let (Some(c), Some(w)) = (cur, wid) else { return Feedback::None };
+                if self.wins[c].floating {
+                    return Feedback::None;
+                }
+                let moved = match eff {
+                    Layout::BTree => {
+                        let from = win::visual_rect(fg);
+                        let cands: Vec<(Id, Rect)> = self.tiled_on(&mon).into_iter().filter(|&i| i != c).filter_map(|i| self.wins[i].tile.map(|r| (id(self.wins[i].hwnd), r))).collect();
+                        match neighbor(from, &cands, dir) {
+                            Some(t) => {
+                                let axis = if matches!(dir, Dir::Left | Dir::Right) { Axis::H } else { Axis::V };
+                                self.surface(&mon).tree.move_beside(w, t, matches!(dir, Dir::Left | Dir::Up), axis)
+                            }
+                            None => false,
+                        }
+                    }
+                    Layout::Columns => self.surface(&mon).cols.move_window(w, dir),
+                    Layout::Floating => false,
+                    _ => {
+                        let list = self.tiled_on(&mon);
+                        let p = list.iter().position(|&j| j == c);
+                        let target = match (dir, p) {
+                            (Dir::Up, Some(p)) if p > 0 => Some(list[p - 1]),
+                            (Dir::Down, Some(p)) if p + 1 < list.len() => Some(list[p + 1]),
+                            (Dir::Left | Dir::Right, _) => {
+                                let from = win::visual_rect(fg);
+                                let cands: Vec<(usize, Rect)> = list.iter().filter(|&&i| i != c).filter_map(|&i| self.wins[i].tile.map(|r| (i, r))).collect();
+                                neighbor(from, &cands, dir)
+                            }
+                            _ => None,
+                        };
+                        match target {
+                            Some(t) => {
+                                self.wins.swap(c, t);
+                                true
+                            }
+                            None => false,
+                        }
+                    }
+                };
+                if moved {
+                    self.retile();
+                    self.follow_mouse(fg);
+                } else if self.cfg.focus_crosses_monitors {
+                    if let Some(m) = self.monitor_in_dir(&mon, dir) {
+                        if let Some(c) = self.index_of(fg) {
+                            self.send_to_monitor(c, &m);
+                        }
+                    }
+                }
+            }
+            Action::SwapNext | Action::SwapPrev | Action::SetMaster => {
+                let Some(w) = wid else { return Feedback::None };
+                let order = self.surface(&mon).order.clone();
+                let Some(p) = order.iter().position(|&x| x == w) else { return Feedback::None };
+                let n = order.len() as i32;
+                let q = match a {
+                    Action::SwapNext => ((p as i32 + 1) % n) as usize,
+                    Action::SwapPrev => ((p as i32 - 1 + n) % n) as usize,
+                    _ => 0,
+                };
+                if q == p {
+                    return Feedback::None;
+                }
+                let other = order[q];
+                match eff {
+                    Layout::BTree => self.surface(&mon).tree.swap(w, other),
+                    Layout::Columns => self.surface(&mon).cols.swap(w, other),
+                    _ => {
+                        let (Some(i), Some(j)) = (self.wins.iter().position(|x| id(x.hwnd) == w), self.wins.iter().position(|x| id(x.hwnd) == other)) else { return Feedback::None };
+                        if a == Action::SetMaster {
+                            let item = self.wins.remove(i);
+                            let j = if j > i { j - 1 } else { j };
+                            self.wins.insert(j, item);
+                        } else {
+                            self.wins.swap(i, j);
+                        }
+                    }
+                }
+                self.retile();
+                self.follow_mouse(fg);
+            }
+            Action::GrowWidth | Action::ShrinkWidth | Action::GrowHeight | Action::ShrinkHeight => {
+                let Some(w) = wid else { return Feedback::None };
+                let grow = matches!(a, Action::GrowWidth | Action::GrowHeight);
+                let width = matches!(a, Action::GrowWidth | Action::ShrinkWidth);
+                let order = self.surface(&mon).order.clone();
+                let pos = order.iter().position(|&x| x == w).unwrap_or(0);
+                let s = self.surface(&mon);
+                let d = if grow { 0.05 } else { -0.05 };
+                match eff {
+                    Layout::BTree => {
+                        s.tree.adjust(w, if width { Axis::H } else { Axis::V }, d);
+                    }
+                    Layout::Columns => {
+                        let across = if width { s.cols.width_is_across() } else { !s.cols.width_is_across() };
+                        s.cols.resize(w, across, grow);
+                    }
+                    Layout::Tile | Layout::ThreeColumn | Layout::Spiral | Layout::Quarter => {
+                        // The master split runs along x when upright, along y when rotated.
+                        let along_x = s.orient % 2 == 0;
+                        if width == along_x {
+                            let is_master = match eff {
+                                Layout::Quarter => pos == 0 || (order.len() >= 4 && pos == 2),
+                                _ => pos < s.masters.max(1),
+                            };
+                            let flipped = s.orient >= 2;
+                            let sign = if is_master != flipped { 1.0 } else { -1.0 };
+                            s.ratio = (s.ratio + sign * d).clamp(0.1, 0.9);
+                        }
+                    }
+                    _ => {}
+                }
                 self.retile();
             }
             Action::IncMasters | Action::DecMasters => {
-                let st = self.mon_state(&key);
+                let s = self.surface(&mon);
                 if a == Action::IncMasters {
-                    st.masters += 1;
+                    s.masters += 1;
                 } else {
-                    st.masters = st.masters.saturating_sub(1);
+                    s.masters = s.masters.saturating_sub(1);
                 }
-                let m = st.masters;
+                let m = s.masters;
                 self.retile();
                 return Feedback::Osd(format!("{m} in master"));
             }
             Action::ToggleFloat => {
-                if let Some(c) = cur {
+                if let Some(c) = self.index_of(fg) {
                     let w = &mut self.wins[c];
                     w.floating = !w.floating;
                     let (now_floating, orig, h) = (w.floating, w.original, w.hwnd);
@@ -355,7 +675,7 @@ impl Tiler {
                 }
             }
             Action::FloatAll => {
-                let on_mon: Vec<usize> = (0..self.wins.len()).filter(|&i| self.wins[i].mon == key).collect();
+                let on_mon: Vec<usize> = (0..self.wins.len()).filter(|&i| self.wins[i].mon == mon).collect();
                 let any_tiled = on_mon.iter().any(|&i| !self.wins[i].floating);
                 for i in on_mon {
                     self.wins[i].floating = any_tiled;
@@ -365,37 +685,58 @@ impl Tiler {
             }
             Action::NextLayout | Action::PrevLayout => {
                 let cycle = self.cfg.cycle();
-                let curl = self.layout_of(&key);
+                let curl = self.layout_of(&mon);
                 let n = cycle.len() as i32;
                 let p = cycle.iter().position(|l| *l == curl).map(|p| p as i32).unwrap_or(-1);
                 let d = if a == Action::NextLayout { 1 } else { -1 };
                 let next = cycle[(((p + d) % n + n) % n) as usize];
-                return self.set_layout(&key, next);
+                return self.set_layout(&mon, next);
             }
-            Action::SetLayout(l) => return self.set_layout(&key, l),
+            Action::SetLayout(l) => return self.set_layout(&mon, l),
+            Action::Rotate | Action::RotatePart => {
+                let cw = a == Action::Rotate;
+                let s = self.surface(&mon);
+                let msg = match eff {
+                    Layout::BTree => {
+                        if cw {
+                            s.tree.rotate_all();
+                            "Rotated".to_string()
+                        } else if let Some(w) = wid {
+                            s.tree.toggle_split(w);
+                            "Rotated part".to_string()
+                        } else {
+                            return Feedback::None;
+                        }
+                    }
+                    Layout::Columns => {
+                        s.cols.rotate(cw);
+                        s.cols.direction_name().to_string()
+                    }
+                    Layout::Floating | Layout::Monocle => return Feedback::None,
+                    _ => {
+                        s.orient = if cw { (s.orient + 1) % 4 } else { (s.orient + 3) % 4 };
+                        format!("Master {}", ["left", "top", "right", "bottom"][s.orient as usize])
+                    }
+                };
+                self.retile();
+                return Feedback::Osd(msg);
+            }
             Action::MoveToPrevMonitor | Action::MoveToNextMonitor => {
                 let d = if a == Action::MoveToNextMonitor { 1 } else { -1 };
-                if let (Some(c), Some(m)) = (cur, self.neighbour_monitor(&key, d)) {
-                    self.wins[c].mon = m.key.clone();
-                    if self.wins[c].floating || self.layout_of(&m.key) == Layout::Floating {
-                        // Keep its size, centre it on the new monitor.
-                        let r = win::visual_rect(self.wins[c].hwnd);
-                        let (w, h) = (r.w.min(m.work.w), r.h.min(m.work.h));
-                        win::place(
-                            self.wins[c].hwnd,
-                            Rect::new(m.work.x + (m.work.w - w) / 2, m.work.y + (m.work.h - h) / 2, w, h),
-                        );
-                    }
-                    self.retile();
-                    win::focus(fg);
+                if let (Some(c), Some(m)) = (self.index_of(fg), self.monitor_by_list(&mon, d)) {
+                    self.send_to_monitor(c, &m);
                 }
             }
             Action::FocusPrevMonitor | Action::FocusNextMonitor => {
                 let d = if a == Action::FocusNextMonitor { 1 } else { -1 };
-                if let Some(m) = self.neighbour_monitor(&key, d) {
-                    match self.focusable_on(&m.key).first() {
-                        Some(&j) => win::focus(self.wins[j].hwnd),
-                        None => win::set_cursor(m.work.x + m.work.w / 2, m.work.y + m.work.h / 2),
+                if let Some(m) = self.monitor_by_list(&mon, d) {
+                    let best = self.focusable_on(&m.key).into_iter().max_by_key(|&i| self.wins[i].focus);
+                    match best {
+                        Some(j) => {
+                            let h = self.wins[j].hwnd;
+                            self.focus_window(h);
+                        }
+                        None => self.focus_empty_monitor(&m),
                     }
                 }
             }
@@ -406,5 +747,18 @@ impl Tiler {
             }
         }
         Feedback::None
+    }
+
+    /// For the Settings window: each monitor and the layout it's using now.
+    pub fn monitor_report(&mut self) -> Vec<(Monitor, Layout, usize)> {
+        self.refresh_desktop();
+        win::monitors()
+            .into_iter()
+            .map(|m| {
+                let l = self.layout_of(&m.key);
+                let n = self.tiled_on(&m.key).len();
+                (m, l, n)
+            })
+            .collect()
     }
 }

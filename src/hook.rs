@@ -13,12 +13,15 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const WM_APP_ACTION: u32 = WM_APP + 1;
+/// Sent while recording a shortcut: wparam = mods << 16 | vk.
+pub const WM_APP_RECORDED: u32 = WM_APP + 6;
 
 struct State {
     target: HWND,
     binds: HashMap<(u8, u32), Action>,
     actions: Vec<Action>,
     enabled: bool,
+    recording: bool,
     swallowed: HashSet<u32>,
     hook: HHOOK,
 }
@@ -29,6 +32,7 @@ thread_local! {
         binds: HashMap::new(),
         actions: vec![],
         enabled: true,
+        recording: false,
         swallowed: HashSet::new(),
         hook: null_mut(),
     });
@@ -53,17 +57,23 @@ pub fn uninstall() {
     });
 }
 
-pub fn set_bindings(binds: HashMap<(u8, u32), Action>) {
+pub fn set_bindings(binds: std::collections::BTreeMap<(u8, u32), Action>) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.actions = binds.values().copied().collect();
-        s.binds = binds;
+        s.binds = binds.into_iter().collect();
     });
 }
 
 /// Look up the action posted with WM_APP_ACTION (wparam is an index into `actions`).
 pub fn action_at(i: usize) -> Option<Action> {
     STATE.with(|s| s.borrow().actions.get(i).copied())
+}
+
+/// While recording, the next key combo is captured for the Settings window
+/// instead of running an action (and doesn't reach any app).
+pub fn set_recording(on: bool) {
+    STATE.with(|s| s.borrow_mut().recording = on);
 }
 
 pub fn set_enabled(on: bool) {
@@ -106,6 +116,13 @@ unsafe extern "system" fn proc_(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             let eat = STATE.with(|s| {
                 let Ok(mut s) = s.try_borrow_mut() else { return false };
+                if is_down && s.recording {
+                    s.recording = false;
+                    s.swallowed.insert(k.vkCode);
+                    let packed = ((current_mods() as usize) << 16) | k.vkCode as usize;
+                    PostMessageW(s.target, WM_APP_RECORDED, packed, 0);
+                    return true;
+                }
                 if is_down {
                     let Some(&action) = s.binds.get(&(current_mods(), k.vkCode)) else { return false };
                     if !s.enabled && action != Action::ToggleEnabled {

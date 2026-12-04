@@ -12,7 +12,7 @@ MINGW="${LATTICE_MINGW:-}"
 ENV="set PATH=%USERPROFILE%\.cargo\bin;$MINGW;%PATH%"
 
 ssh -o BatchMode=yes "$VM" "if not exist C:\lattice mkdir C:\lattice"
-tar -czf - Cargo.toml build.rs src res installer docs tests $( [ -f Cargo.lock ] && echo Cargo.lock ) \
+tar -czf - Cargo.toml build.rs src ui res installer docs tests $( [ -f Cargo.lock ] && echo Cargo.lock ) \
   | ssh -o BatchMode=yes "$VM" "tar -xzf - -C C:/lattice"
 
 if [[ "${1:-}" == test ]]; then
@@ -27,6 +27,8 @@ else
   grep -vE '^\s+(Compiling|Downloaded|Downloading)' "$LOG"; echo "BUILD FAILED"; rm -f "$LOG"; exit 1
 fi
 scp -q "$VM:C:/lattice/Cargo.lock" Cargo.lock 2>/dev/null || true
+# The Settings window needs Microsoft's WebView2 loader next to lattice.exe.
+ssh -o BatchMode=yes "$VM" "powershell -NoProfile -ExecutionPolicy Bypass -File C:\lattice\installer\copy-loader.ps1"
 
 ISCC='"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"'
 if ssh -o BatchMode=yes "$VM" "if exist $ISCC (exit 0) else (exit 1)"; then

@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lattice Settings</title>
+<style>
+:root {
+  --bg: #202020; --side: #1c1c1c; --card: #2b2b2b; --card-hi: #323232; --line: rgba(255,255,255,.07);
+  --line-strong: rgba(255,255,255,.12); --ink: #f3f3f3; --muted: #a7a7ad; --faint: #75757c;
+  --a1: #6366f1; --a2: #a855f7; --accent: #8b7cf6; --accent-ink: #fff; --accent-soft: rgba(139,124,246,.16);
+  --ok: #4ade80; --warn: #fbbf24; --warn-soft: rgba(251,191,36,.12); --bad: #f87171; --bad-soft: rgba(248,113,113,.12);
+  --key: #3a3a3f; --key-line: #4a4a52; --key-ink: #f3f3f3; --tile: rgba(139,124,246,.22); --tile-line: rgba(167,155,255,.55);
+  --tile-new: linear-gradient(135deg, var(--a1), var(--a2)); --screen: #18181b; --shadow: 0 8px 30px -12px rgba(0,0,0,.6);
+  --r: 10px; --r-lg: 14px; --side-w: 264px;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f3f3f3; --side: #ececee; --card: #fbfbfb; --card-hi: #ffffff; --line: rgba(0,0,0,.07); --line-strong: rgba(0,0,0,.12);
+    --ink: #1b1b1f; --muted: #5f5f68; --faint: #8b8b93; --accent: #6d5ae6; --accent-soft: rgba(109,90,230,.1);
+    --warn: #b7791f; --warn-soft: rgba(217,119,6,.1); --bad: #c53030; --bad-soft: rgba(220,38,38,.08); --ok: #15803d;
+    --key: #ffffff; --key-line: #d4d4da; --key-ink: #1b1b1f; --tile: rgba(109,90,230,.14); --tile-line: rgba(109,90,230,.45);
+    --screen: #e4e4e9; --shadow: 0 8px 30px -14px rgba(0,0,0,.25);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; overflow: hidden; user-select: none; }
+input, select, button { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.app { display: grid; grid-template-columns: var(--side-w) 1fr; height: 100%; }
+
+/* ---------- sidebar */
+nav { background: var(--side); border-right: 1px solid var(--line); padding: 22px 12px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.brand { display: flex; align-items: center; gap: 12px; padding: 4px 12px 22px; }
+.logo { width: 38px; height: 38px; border-radius: 10px; flex: none; background: var(--tile-new);
+  box-shadow: 0 6px 18px -6px rgba(124,58,237,.7); display: grid; grid-template-columns: 1.2fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px; padding: 8px; }
+.logo i { background: #fff; border-radius: 2px; } .logo i:first-child { grid-row: span 2; } .logo i:not(:first-child) { opacity: .82; }
+.brand b { font: 600 17px/1.1 "Segoe UI Variable Display", "Segoe UI", sans-serif; display: block; }
+.brand small { color: var(--muted); font-size: 12px; }
+.navbtn { display: flex; align-items: center; gap: 14px; border: 0; background: none; text-align: left; padding: 9px 12px;
+  border-radius: 8px; color: var(--ink); position: relative; transition: background .12s; }
+.navbtn svg { width: 18px; height: 18px; flex: none; opacity: .85; }
+.navbtn:hover { background: var(--line); }
+.navbtn.on { background: var(--line-strong); font-weight: 600; }
+.navbtn.on::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--accent); }
+.nav-foot { margin-top: auto; padding: 14px 12px 0; color: var(--faint); font-size: 12px; }
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 6px; box-shadow: 0 0 0 3px rgba(74,222,128,.15); }
+.status-dot.off { background: var(--faint); box-shadow: none; }
+
+/* ---------- content */
+main { overflow-y: auto; padding: 30px 40px 60px; scroll-behavior: smooth; }
+.page { max-width: 980px; margin: 0 auto; display: none; animation: rise .22s ease; }
+.page.on { display: block; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+h1 { font: 600 28px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; margin: 0 0 6px; letter-spacing: -.01em; }
+.lede { color: var(--muted); margin: 0 0 26px; max-width: 680px; }
+h2 { font-size: 14px; font-weight: 600; margin: 30px 0 10px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
+.stack > .row + .row { border-top: 1px solid var(--line); }
+.row { display: flex; align-items: center; gap: 18px; padding: 15px 20px; min-height: 64px; }
+.row .txt { flex: 1; min-width: 0; }
+.row .txt b { font-weight: 500; display: block; }
+.row .txt > span { color: var(--muted); font-size: 12.5px; display: block; margin-top: 1px; }
+.row .ctl { flex: none; display: flex; align-items: center; gap: 10px; }
+
+.hero { display: flex; align-items: center; gap: 20px; padding: 22px 24px; background: linear-gradient(120deg, var(--accent-soft), transparent 60%), var(--card); }
+.hero .big { font: 600 18px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.hero .txt span { margin-top: 4px; }
+
+/* toggle */
+.tg { position: relative; width: 44px; height: 22px; flex: none; }
+.tg input { opacity: 0; position: absolute; inset: 0; margin: 0; cursor: pointer; z-index: 1; }
+.tg i { position: absolute; inset: 0; border-radius: 11px; border: 1px solid var(--muted); transition: all .15s; }
+.tg i::after { content: ""; position: absolute; top: 4px; left: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: all .18s cubic-bezier(.3,.7,.4,1.4); }
+.tg input:checked + i { background: var(--accent); border-color: var(--accent); }
+.tg input:checked + i::after { left: 26px; background: #fff; }
+.tg input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tg-label { color: var(--muted); font-size: 13px; min-width: 24px; text-align: right; }
+
+/* segmented */
+.seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.seg button.on { background: var(--card-hi); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.25); font-weight: 600; }
+
+/* slider */
+.slider { display: flex; align-items: center; gap: 12px; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 200px; height: 4px; border-radius: 2px; background: var(--line-strong); outline: none; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--card-hi);
+  border: 5px solid var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.4); cursor: pointer; transition: border-width .1s; }
+input[type=range]:active::-webkit-slider-thumb { border-width: 6px; }
+.val { min-width: 54px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+select, .input { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 7px; padding: 6px 10px; min-height: 32px; outline: none; }
+select:focus, .input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+select option { background: var(--card); }
+.btn { border: 1px solid var(--line-strong); background: var(--card-hi); border-radius: 7px; padding: 6px 14px; min-height: 32px; transition: background .12s, transform .06s; white-space: nowrap; }
+.btn:hover { background: var(--line-strong); }
+.btn:active { transform: scale(.98); }
+.btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 600; }
+.btn.ghost { background: none; border-color: transparent; color: var(--accent); }
+.btn.ghost:hover { background: var(--accent-soft); }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; }
+.stepper button { border: 0; background: none; width: 32px; height: 30px; font-size: 16px; }
+.stepper button:hover { background: var(--line); }
+.stepper span { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* previews */
+.screen { background: var(--screen); border-radius: 7px; border: 1px solid var(--line); display: block; width: 100%; height: auto; }
+.screen .t { fill: var(--tile); stroke: var(--tile-line); stroke-width: 6; }
+.screen .t.new { fill: url(#gNew); stroke: none; }
+.screen text { fill: var(--muted); font: 600 120px "Segoe UI Variable Display", "Segoe UI", sans-serif; text-anchor: middle; dominant-baseline: central; }
+.screen .t.new + text { fill: #fff; }
+
+.layouts { display: grid; gap: 10px; }
+.lay { display: grid; grid-template-columns: 28px 150px 1fr auto; align-items: center; gap: 16px; padding: 12px 16px; transition: border-color .15s, background .15s; }
+.lay.off { opacity: .55; }
+.lay .name { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.lay .blurb { color: var(--muted); font-size: 12.5px; }
+.badge { font-size: 11px; font-weight: 600; letter-spacing: .02em; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+.badge.grey { background: var(--line); color: var(--muted); }
+.arrows { display: flex; flex-direction: column; gap: 2px; }
+.arrows button { border: 0; background: none; color: var(--muted); height: 16px; line-height: 1; padding: 0; font-size: 11px; border-radius: 4px; }
+.arrows button:hover:not(:disabled) { color: var(--ink); background: var(--line); }
+.arrows button:disabled { opacity: .25; cursor: default; }
+.lay .acts { display: flex; align-items: center; gap: 12px; }
+.star { border: 0; background: none; font-size: 18px; color: var(--faint); padding: 2px 6px; border-radius: 6px; }
+.star.on { color: var(--warn); }
+.star:hover { background: var(--line); }
+
+.counts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+.count { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.count .hd { display: flex; align-items: baseline; justify-content: space-between; }
+.count .hd b { font: 600 15px "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.count .hd span { color: var(--muted); font-size: 12px; }
+.count select { width: 100%; font-size: 12.5px; }
+.count.custom { border-color: var(--tile-line); }
+
+.gallery-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.chip { border: 1px solid var(--line-strong); background: var(--card); border-radius: 99px; padding: 5px 13px; font-size: 13px; color: var(--muted); }
+.chip.on { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+.strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+.strip figure { margin: 0; }
+.strip figcaption { color: var(--muted); font-size: 12px; text-align: center; margin-top: 6px; }
+
+/* shortcuts */
+.toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+.search { flex: 1; min-width: 200px; position: relative; }
+.search input { width: 100%; padding-left: 34px; }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; opacity: .6; }
+.note-bar { display: flex; gap: 12px; align-items: flex-start; padding: 13px 16px; border-radius: var(--r); background: var(--accent-soft); color: var(--ink); font-size: 13px; margin-bottom: 18px; }
+.note-bar svg { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--accent); }
+.krow { display: grid; grid-template-columns: minmax(150px, 1fr) auto; align-items: center; gap: 12px; padding: 11px 20px; min-height: 56px; }
+.krow + .krow { border-top: 1px solid var(--line); }
+.krow .lbl b { font-weight: 500; }
+.krow .lbl .reset { margin-left: 8px; font-size: 12px; color: var(--accent); background: none; border: 0; padding: 0; visibility: hidden; }
+.krow.custom .lbl .reset { visibility: visible; }
+.krow .lbl .changed { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; margin-left: 6px; vertical-align: middle; visibility: hidden; }
+.krow.custom .lbl .changed { visibility: visible; }
+.combos { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.combo { display: inline-flex; align-items: center; gap: 3px; padding: 3px 4px 3px 6px; border-radius: 8px; border: 1px solid transparent; transition: background .12s, border-color .12s; }
+.combo:hover { background: var(--line); border-color: var(--line); }
+.combo .x { border: 0; background: none; color: var(--faint); width: 20px; height: 20px; border-radius: 5px; font-size: 14px; line-height: 1; opacity: 0; transition: opacity .12s; }
+.combo:hover .x { opacity: 1; }
+.combo .x:hover { background: var(--bad-soft); color: var(--bad); }
+kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: center; padding: 6px 8px; border-radius: 6px;
+  background: var(--key); border: 1px solid var(--key-line); border-bottom-width: 2px; color: var(--key-ink); display: inline-block; }
+.plus { color: var(--faint); font-size: 11px; }
+.add { border: 1px dashed var(--line-strong); background: none; color: var(--muted); border-radius: 8px; height: 30px; padding: 0 10px; font-size: 13px; }
+.add:hover { border-color: var(--accent); color: var(--accent); }
+.unset { color: var(--faint); font-size: 13px; margin-right: 4px; }
+.recording { display: inline-flex; align-items: center; gap: 10px; padding: 5px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 13px; }
+.recording i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: .25; transform: scale(.7); } }
+.msg { grid-column: 1 / -1; font-size: 12.5px; padding: 8px 12px; border-radius: 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.msg.bad { background: var(--bad-soft); color: var(--bad); }
+.msg.warn { background: var(--warn-soft); color: var(--warn); }
+.msg .sp { flex: 1; }
+
+/* rules */
+.rulegrid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.rulebox { padding: 18px 20px; }
+.rulebox h3 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
+.rulebox p { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; }
+.rules { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; min-height: 36px; }
+.rule { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+.rule .kind { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; width: 54px; flex: none; }
+.rule .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+.rule button { border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 6px; }
+.rule button:hover { color: var(--bad); background: var(--bad-soft); }
+.empty { color: var(--faint); font-size: 13px; padding: 8px 2px; }
+.addrule { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; }
+.pick { margin-top: 10px; }
+.pick select { width: 100%; }
+
+/* monitors */
+.map { position: relative; height: 230px; margin-bottom: 18px; padding: 20px; }
+.mon { position: absolute; border-radius: 8px; border: 2px solid var(--line-strong); background: var(--card-hi); display: grid; place-items: center; transition: all .15s; cursor: pointer; }
+.mon:hover { border-color: var(--tile-line); }
+.mon.sel { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.mon b { font: 600 26px "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.mon small { position: absolute; bottom: 6px; left: 0; right: 0; text-align: center; color: var(--muted); font-size: 11px; }
+.moncards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+.moncard { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+.moncard.sel { border-color: var(--tile-line); }
+.moncard .hd { display: flex; align-items: center; gap: 12px; }
+.moncard .num { width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; }
+.moncard .hd b { display: block; font-weight: 600; }
+.moncard .hd span { color: var(--muted); font-size: 12.5px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 13px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* about */
+.about { padding: 28px; display: flex; gap: 22px; align-items: center; }
+.about .logo { width: 64px; height: 64px; border-radius: 16px; padding: 13px; gap: 4px; }
+.path { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; color: var(--muted); word-break: break-all; }
+
+/* toast */
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 16px); opacity: 0; background: var(--card-hi); border: 1px solid var(--line-strong);
+  padding: 9px 16px; border-radius: 10px; box-shadow: var(--shadow); display: flex; align-items: center; gap: 10px; font-size: 13px; transition: all .2s; pointer-events: none; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.bad { color: var(--bad); }
+.toast svg { width: 16px; height: 16px; color: var(--ok); }
+
+::-webkit-scrollbar { width: 12px; } ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 6px; border: 4px solid transparent; background-clip: padding-box; }
+
+/* ---------- narrow windows / small screens */
+@media (max-width: 1060px) {
+  .counts, .strip { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 860px) {
+  :root { --side-w: 76px; }
+  nav { padding: 18px 10px; align-items: center; }
+  .brand { padding: 0 0 18px; } .brand div, .navbtn span, .nav-foot { display: none; }
+  .navbtn { padding: 11px; justify-content: center; }
+  .navbtn.on::before { top: 12px; bottom: 12px; }
+  main { padding: 24px 24px 60px; }
+  .rulegrid { grid-template-columns: 1fr; }
+  .lay { grid-template-columns: 28px 120px 1fr; }
+  .lay .acts { grid-column: 2 / -1; justify-content: flex-start; }
+}
+@media (max-width: 600px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; overflow-x: auto; gap: 4px; }
+  .brand { display: none; }
+  .navbtn { flex: none; padding: 9px 12px; }
+  .navbtn.on::before { left: 12px; right: 12px; top: auto; bottom: 0; width: auto; height: 3px; }
+  main { padding: 20px 16px 60px; }
+  h1 { font-size: 23px; }
+  .row { flex-wrap: wrap; padding: 14px 16px; }
+  .row .ctl { width: 100%; justify-content: flex-start; }
+  .hero { flex-wrap: wrap; }
+  input[type=range] { width: 100%; flex: 1; }
+  .row .ctl .slider { width: 100%; }
+  .counts, .strip { grid-template-columns: repeat(2, 1fr); }
+  .lay { grid-template-columns: 24px 1fr; }
+  .lay svg.screen { grid-column: 2; max-width: 180px; }
+  .lay .info { grid-column: 2; }
+  .krow { grid-template-columns: 1fr; padding: 12px 16px; }
+  .combos { justify-content: flex-start; }
+  .addrule { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <linearGradient id="gNew" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#a855f7"/></linearGradient>
+</defs></svg>
+<div class="app">
+  <nav id="nav">
+    <div class="brand"><div class="logo"><i></i><i></i><i></i></div><div><b>Lattice</b><small id="ver"></small></div></div>
+  </nav>
+  <main id="main">
+    <!-- General -->
+    <section class="page" data-page="general">
+      <h1>General</h1>
+      <p class="lede">Lattice arranges your windows so nothing overlaps. Pause it any time, from here, the tray icon, or your shortcut.</p>
+      <div class="card hero row">
+        <div class="txt"><div class="big" id="heroTitle">Tiling is on</div><span id="heroSub"></span></div>
+        <div class="ctl"><span class="tg-label" id="enLabel">On</span><label class="tg"><input type="checkbox" id="enabled"><i></i></label></div>
+      </div>
+      <h2>Behaviour</h2>
+      <div class="card stack">
+        <div class="row"><div class="txt"><b>Start with Windows</b><span>Launch Lattice when you sign in.</span></div><div class="ctl"><label class="tg"><input type="checkbox" id="autostart"><i></i></label></div></div>
+        <div class="row"><div class="txt"><b>Show layout changes on screen</b><span>A small badge names the layout when you switch.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="show_osd"><i></i></label></div></div>
+        <div class="row"><div class="txt"><b>Pointer follows focus</b><span>Move the mouse to the centre of a window when it's focused.</span></div>
+          <div class="ctl"><div class="seg" data-seg="mouse_follows_focus"><button data-v="off">Off</button><button data-v="shortcuts">With shortcuts</button><button data-v="always">Always</button></div></div></div>
+        <div class="row"><div class="txt"><b>Focus and move across monitors</b><span>Directional shortcuts continue onto the next screen when there's nothing further that way.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="focus_crosses_monitors"><i></i></label></div></div>
+        <div class="row"><div class="txt"><b>Separate layout for each virtual desktop</b><span>Each desktop remembers its own layout and splits on every monitor.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="layout_per_desktop"><i></i></label></div></div>
+        <div class="row"><div class="txt"><b>New windows go</b><span>Where a newly opened window joins the arrangement.</span></div>
+          <div class="ctl"><div class="seg" data-seg="new_window_position"><button data-v="first">First</button><button data-v="second">Second</button><button data-v="last">Last</button></div></div></div>
+        <div class="row"><div class="txt"><b>Float dialogs and fixed-size windows</b><span>Pop-ups and windows that can't be resized stay where they open.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="float_dialogs"><i></i></label></div></div>
+      </div>
+      <h2>Gaps</h2>
+      <div class="card stack">
+        <div class="row"><div class="txt"><b>Between windows</b></div><div class="ctl slider"><input type="range" min="0" max="40" data-num="gap"><span class="val" data-show="gap"></span></div></div>
+        <div class="row"><div class="txt"><b>Screen edges</b><span>Space between windows and the edges of each monitor.</span></div>
+          <div class="ctl"><div class="seg" id="edgeMode"><button data-v="same">Same on all sides</button><button data-v="each">Each side</button></div></div></div>
+        <div class="row" data-edge="same"><div class="txt"><b>All edges</b></div><div class="ctl slider"><input type="range" min="0" max="60" id="edgeAll"><span class="val" id="edgeAllV"></span></div></div>
+        <div class="row" data-edge="each"><div class="txt"><b>Top</b></div><div class="ctl slider"><input type="range" min="0" max="60" data-num="gap_top"><span class="val" data-show="gap_top"></span></div></div>
+        <div class="row" data-edge="each"><div class="txt"><b>Bottom</b></div><div class="ctl slider"><input type="range" min="0" max="60" data-num="gap_bottom"><span class="val" data-show="gap_bottom"></span></div></div>
+        <div class="row" data-edge="each"><div class="txt"><b>Left</b></div><div class="ctl slider"><input type="range" min="0" max="60" data-num="gap_left"><span class="val" data-show="gap_left"></span></div></div>
+        <div class="row" data-edge="each"><div class="txt"><b>Right</b></div><div class="ctl slider"><input type="range" min="0" max="60" data-num="gap_right"><span class="val" data-show="gap_right"></span></div></div>
+        <div class="row"><div class="txt"><b>A single window fills the screen</b><span>No gaps when it's the only tiled window on a monitor.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="sole_window_no_gaps"><i></i></label></div></div>
+      </div>
+    </section>
+
+    <!-- Layouts -->
+    <section class="page" data-page="layouts">
+      <h1>Tiling</h1>
+      <p class="lede">Choose the layouts you switch between, how each one grows as you open windows, and whether a monitor should change layout automatically when it holds a certain number of windows.</p>
+      <h2>Layouts you cycle through</h2>
+      <p class="lede" style="margin:-4px 0 12px;font-size:13px">Next / previous layout moves down and up this list. ★ marks the layout every monitor starts in.</p>
+      <div class="layouts" id="layoutList"></div>
+
+      <h2>Arrangement by number of windows</h2>
+      <p class="lede" style="margin:-4px 0 12px;font-size:13px">Leave a count on “Monitor's layout” to use whatever that monitor is set to, or pick a layout to switch to automatically when that many windows are tiled.</p>
+      <div class="counts" id="counts"></div>
+
+      <h2>Preview a layout</h2>
+      <div class="gallery-chips" id="galleryChips"></div>
+      <div class="strip" id="strip"></div>
+
+      <h2>Fine-tuning</h2>
+      <div class="card stack">
+        <div class="row"><div class="txt"><b>Master area size</b><span>Tile, Three Column, Spiral and Quarter. You can also resize with Grow / Shrink width.</span></div><div class="ctl slider"><input type="range" min="10" max="90" id="ratio"><span class="val" id="ratioV"></span></div></div>
+        <div class="row"><div class="txt"><b>Windows in the master area</b></div><div class="ctl"><div class="stepper"><button data-step="-1">−</button><span id="mastersV"></span><button data-step="1">+</button></div></div></div>
+        <div class="row"><div class="txt"><b>Columns layout</b><span>Automatic: new windows join the column you last used (like Krohnkite). Or open a fixed number of columns, then share them out.</span></div>
+          <div class="ctl"><select id="colCount"><option value="0">Automatic</option><option value="2">2 columns</option><option value="3">3 columns</option><option value="4">4 columns</option><option value="5">5 columns</option><option value="6">6 columns</option></select></div></div>
+        <div class="row"><div class="txt"><b>Stair offset</b></div><div class="ctl slider"><input type="range" min="8" max="96" data-num="stair_step"><span class="val" data-show="stair_step"></span></div></div>
+      </div>
+    </section>
+
+    <!-- Shortcuts -->
+    <section class="page" data-page="shortcuts">
+      <h1>Keyboard shortcuts</h1>
+      <p class="lede">Defaults follow your Krohnkite setup, with Win in place of Meta. Click <b>+</b> and press the keys you want, or click a shortcut to change it.</p>
+      <div class="note-bar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <div>Lattice can use almost any combination, including ones Windows normally uses (like Win+Arrows for Snap). Those go back to Windows when Lattice is paused.
+          Windows doesn't let any app use <kbd>Win</kbd><span class="plus"> + </span><kbd>L</kbd> or <kbd>Ctrl</kbd><span class="plus"> + </span><kbd>Alt</kbd><span class="plus"> + </span><kbd>Del</kbd>, so Krohnkite's Meta+L moved to <kbd>Win</kbd><span class="plus"> + </span><kbd>\</kbd>.</div></div>
+      <div class="toolbar">
+        <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="ksearch" placeholder="Find a shortcut or action"></div>
+        <button class="btn" id="kresetAll">Reset all to defaults</button>
+      </div>
+      <div id="keyGroups"></div>
+    </section>
+
+    <!-- Rules -->
+    <section class="page" data-page="rules">
+      <h1>Window rules</h1>
+      <p class="lede">Tell Lattice which apps to leave floating, and which to ignore completely. Match by app (e.g. <span class="path">calc.exe</span>), window class, or words in the title.</p>
+      <div class="rulegrid">
+        <div class="card rulebox" data-rule="float"><h3>Always float</h3><p>Managed, but never tiled. Move them anywhere.</p><div class="rules"></div>
+          <div class="addrule"><select><option value="exes">App</option><option value="classes">Class</option><option value="titles">Title has</option></select><input class="input" placeholder="e.g. spotify.exe"><button class="btn primary">Add</button></div>
+          <div class="pick"><select><option value="">Pick from open windows…</option></select></div></div>
+        <div class="card rulebox" data-rule="ignore"><h3>Ignore completely</h3><p>Lattice won't touch these at all, not even to focus them.</p><div class="rules"></div>
+          <div class="addrule"><select><option value="exes">App</option><option value="classes">Class</option><option value="titles">Title has</option></select><input class="input" placeholder="e.g. Picture-in-picture"><button class="btn primary">Add</button></div>
+          <div class="pick"><select><option value="">Pick from open windows…</option></select></div></div>
+      </div>
+    </section>
+
+    <!-- Monitors -->
+    <section class="page" data-page="monitors">
+      <h1>Monitors</h1>
+      <p class="lede">Every monitor tiles on its own with its own layout. Plug in or unplug a display and Lattice adapts; windows on a screen that disappears move to the one they land on.</p>
+      <div class="card map" id="monMap"></div>
+      <div class="toolbar"><button class="btn" id="identify">Identify monitors</button><span class="lede" style="margin:0;font-size:12.5px" id="monHint"></span></div>
+      <div class="moncards" id="monCards"></div>
+    </section>
+
+    <!-- About -->
+    <section class="page" data-page="about">
+      <h1>About</h1>
+      <div class="card about"><div class="logo"><i></i><i></i><i></i></div>
+        <div><div style="font:600 20px 'Segoe UI Variable Display','Segoe UI',sans-serif">Lattice <span id="ver2"></span></div>
+          <div class="lede" style="margin:4px 0 0">Automatic tiling for Windows, modelled on Krohnkite for KDE Plasma.</div><div style="margin-top:6px;color:var(--muted);font-size:12.5px">Made by <b style="color:var(--ink)">TechyTJ</b></div></div></div>
+      <h2>Settings file</h2>
+      <div class="card stack">
+        <div class="row"><div class="txt"><b>Saved automatically</b><span class="path" id="cfgPath"></span></div><div class="ctl"><button class="btn" id="openFile">Open in Notepad</button></div></div>
+        <div class="row"><div class="txt"><b>Scripting</b><span>Run any action from a script, AutoHotkey or a Stream Deck: <span class="path">lattice.exe --do next_layout</span></span></div></div>
+        <div class="row"><div class="txt"><b>Start over</b><span>Put every setting and shortcut back to the defaults.</span></div><div class="ctl"><button class="btn" id="resetEverything">Reset everything</button></div></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><span></span></div>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const send = (o) => window.ipc.postMessage(JSON.stringify(o));
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+const PAGES = [
+  ["general", "General", '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'],
+  ["layouts", "Tiling", '<rect x="3" y="3" width="8" height="18" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>'],
+  ["shortcuts", "Shortcuts", '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/>'],
+  ["rules", "Window rules", '<path d="M3 5h18M6 12h12M10 19h4"/>'],
+  ["monitors", "Monitors", '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'],
+  ["about", "About", '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'],
+];
+
+let S = null;          // state from the app
+let C = null;          // working config (saved automatically)
+let page = "general";
+let gallery = "btree";
+let recording = null;  // { name, index }  index = which combo to replace, or -1 to add
+let rowMsg = {};       // action name -> { kind, text, conflict }
+let selMon = null;
+let saveTimer = 0, previewSeq = 0;
+const previewWant = new Map();
+
+// ---------------------------------------------------------------- plumbing
+window.lattice = {
+  recv(m) {
+    switch (m.type) {
+      case "state": S = m; C = structuredClone(m.config); if (m.page) page = m.page; boot(); break;
+      case "saved": if (!m.ok) toast(m.errors.join(" · "), true); else toast("Saved"); break;
+      case "preview": { const cb = previewWant.get(m.id); if (cb) { previewWant.delete(m.id); cb(m); } break; }
+      case "recorded": onRecorded(m); break;
+      case "monitors": S.monitors = m.monitors; renderMonitors(); break;
+      case "autostart": $("#autostart").checked = m.on; break;
+      case "windows": fillPickers(m.list); break;
+      case "page": show(m.page); break;
+    }
+  }
+};
+
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => send({ cmd: "save", config: C }), 260);
+}
+
+let toastTimer = 0;
+function toast(text, bad) {
+  const t = $("#toast");
+  t.querySelector("span").textContent = text;
+  t.classList.toggle("bad", !!bad);
+  t.querySelector("svg").style.display = bad ? "none" : "";
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), bad ? 5000 : 1300);
+}
+
+function preview(layout, counts, cb, cfg, aspect) {
+  const id = ++previewSeq;
+  previewWant.set(id, cb);
+  send({ cmd: "preview", id, layout, counts, config: cfg || C, aspect });
+}
+
+function svgScreen(rects, w, h, opts = {}) {
+  const r = 24;
+  const tiles = rects.map((q, i) => {
+    const isNew = opts.highlightLast && i === rects.length - 1;
+    const label = opts.numbers === false ? "" : `<text x="${q[0] + q[2] / 2}" y="${q[1] + q[3] / 2}">${i + 1}</text>`;
+    return `<rect class="t${isNew ? " new" : ""}" x="${q[0]}" y="${q[1]}" width="${q[2]}" height="${q[3]}" rx="${r}"/>${label}`;
+  }).join("");
+  const empty = rects.length === 0 ? `<text x="${w / 2}" y="${h / 2}" style="font-size:90px">free</text>` : "";
+  return `<svg class="screen" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">${tiles}${empty}</svg>`;
+}
+
+const layoutName = (id) => (S.layouts.find(l => l.id === id) || {}).name || id;
+
+// ---------------------------------------------------------------- navigation
+function buildNav() {
+  const nav = $("#nav");
+  $$(".navbtn", nav).forEach(b => b.remove());
+  for (const [id, name, icon] of PAGES) {
+    const b = document.createElement("button");
+    b.className = "navbtn"; b.dataset.page = id;
+    b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${name}</span>`;
+    b.onclick = () => show(id);
+    nav.appendChild(b);
+  }
+  const foot = document.createElement("div");
+  foot.className = "nav-foot"; foot.id = "navFoot";
+  nav.appendChild(foot);
+}
+
+function show(id) {
+  if (recording) stopRecording();
+  page = id;
+  $$(".navbtn").forEach(b => b.classList.toggle("on", b.dataset.page === id));
+  $$(".page").forEach(p => p.classList.toggle("on", p.dataset.page === id));
+  $("#main").scrollTop = 0;
+  if (id === "layouts") renderLayouts();
+  if (id === "monitors") send({ cmd: "monitors" });
+  if (id === "rules") send({ cmd: "windows" });
+}
+
+// ---------------------------------------------------------------- general
+function renderGeneral() {
+  const on = S.enabled;
+  $("#enabled").checked = on;
+  $("#enLabel").textContent = on ? "On" : "Off";
+  $("#heroTitle").textContent = on ? "Tiling is on" : "Tiling is paused";
+  const tog = (S.keys.toggle_enabled || [])[0];
+  $("#heroSub").innerHTML = (on ? "Windows are being arranged automatically." : "Windows stay where you put them.") +
+    (tog ? ` Toggle with ${keycaps(tog)}.` : "");
+  $("#navFoot").innerHTML = `<span class="status-dot ${on ? "" : "off"}"></span>${on ? "Tiling" : "Paused"} · ${S.monitors.length} monitor${S.monitors.length === 1 ? "" : "s"}`;
+  $("#autostart").checked = S.autostart;
+  $$("[data-bind]").forEach(el => el.checked = !!C[el.dataset.bind]);
+  $$("[data-seg]").forEach(seg => $$("button", seg).forEach(b => b.classList.toggle("on", C[seg.dataset.seg] === b.dataset.v)));
+  $$("[data-num]").forEach(el => el.value = C[el.dataset.num]);
+  $$("[data-show]").forEach(el => el.textContent = C[el.dataset.show] + " px");
+  const same = C.gap_top === C.gap_bottom && C.gap_top === C.gap_left && C.gap_top === C.gap_right;
+  setEdgeMode(edgeMode || (same ? "same" : "each"));
+  $("#edgeAll").value = C.gap_top; $("#edgeAllV").textContent = C.gap_top + " px";
+}
+
+let edgeMode = null;
+function setEdgeMode(m) {
+  edgeMode = m;
+  $$("#edgeMode button").forEach(b => b.classList.toggle("on", b.dataset.v === m));
+  $$("[data-edge]").forEach(r => r.style.display = r.dataset.edge === m ? "" : "none");
+}
+
+function wireGeneral() {
+  $("#enabled").onchange = (e) => { S.enabled = e.target.checked; send({ cmd: "enabled", on: S.enabled }); renderGeneral(); };
+  $("#autostart").onchange = (e) => send({ cmd: "autostart", on: e.target.checked });
+  $$("[data-bind]").forEach(el => el.onchange = () => { C[el.dataset.bind] = el.checked; save(); });
+  $$("[data-seg]").forEach(seg => $$("button", seg).forEach(b => b.onclick = () => {
+    C[seg.dataset.seg] = b.dataset.v; save();
+    $$("button", seg).forEach(x => x.classList.toggle("on", x === b));
+  }));
+  $$("[data-num]").forEach(el => el.oninput = () => {
+    C[el.dataset.num] = +el.value;
+    $$(`[data-show="${el.dataset.num}"]`).forEach(v => v.textContent = el.value + " px");
+    save(); schedulePreviews();
+  });
+  $$("#edgeMode button").forEach(b => b.onclick = () => {
+    setEdgeMode(b.dataset.v);
+    if (b.dataset.v === "same") { const v = C.gap_top; C.gap_bottom = C.gap_left = C.gap_right = v; $("#edgeAll").value = v; $("#edgeAllV").textContent = v + " px"; save(); }
+  });
+  $("#edgeAll").oninput = (e) => {
+    const v = +e.target.value; C.gap_top = C.gap_bottom = C.gap_left = C.gap_right = v;
+    $("#edgeAllV").textContent = v + " px"; save(); schedulePreviews();
+  };
+}
+
+// ---------------------------------------------------------------- layouts
+function cycleIds() { return C.layouts.filter(id => S.layouts.some(l => l.id === id)); }
+
+function renderLayouts() {
+  const cyc = cycleIds();
+  const rest = S.layouts.map(l => l.id).filter(id => !cyc.includes(id));
+  const list = $("#layoutList");
+  list.innerHTML = "";
+  [...cyc, ...rest].forEach((id) => {
+    const l = S.layouts.find(x => x.id === id);
+    const on = cyc.includes(id);
+    const pos = cyc.indexOf(id);
+    const def = C.default_layout === id;
+    const el = document.createElement("div");
+    el.className = "card lay" + (on ? "" : " off");
+    el.innerHTML = `
+      <div class="arrows">${on ? `<button data-mv="-1" ${pos === 0 ? "disabled" : ""} title="Move up">▲</button><button data-mv="1" ${pos === cyc.length - 1 ? "disabled" : ""} title="Move down">▼</button>` : ""}</div>
+      <div class="pv" data-pv="${id}"></div>
+      <div class="info"><div class="name">${esc(l.name)}${def ? '<span class="badge">Default</span>' : ""}${on ? `<span class="badge grey">${pos + 1}</span>` : ""}</div><div class="blurb">${esc(l.blurb)}</div></div>
+      <div class="acts"><button class="star ${def ? "on" : ""}" title="Start every monitor in this layout" ${on ? "" : "disabled"}>★</button><label class="tg"><input type="checkbox" ${on ? "checked" : ""}><i></i></label></div>`;
+    $$("[data-mv]", el).forEach(b => b.onclick = () => {
+      const i = C.layouts.indexOf(id), j = i + +b.dataset.mv;
+      [C.layouts[i], C.layouts[j]] = [C.layouts[j], C.layouts[i]];
+      save(); renderLayouts();
+    });
+    $(".star", el).onclick = () => { C.default_layout = id; save(); renderLayouts(); };
+    $("input", el).onchange = (e) => {
+      if (e.target.checked) C.layouts.push(id);
+      else {
+        if (cyc.length === 1) { e.target.checked = true; toast("Keep at least one layout", true); return; }
+        C.layouts = C.layouts.filter(x => x !== id);
+        if (C.default_layout === id) C.default_layout = C.layouts[0];
+      }
+      save(); renderLayouts();
+    };
+    list.appendChild(el);
+    preview(id, [3], (m) => { const pv = $(`[data-pv="${id}"]`); if (pv) pv.innerHTML = svgScreen(m.rects[0], m.w, m.h, { numbers: false, highlightLast: true }); });
+  });
+  renderCounts();
+  renderGallery();
+  $("#ratio").value = Math.round(C.master_ratio * 100); $("#ratioV").textContent = Math.round(C.master_ratio * 100) + "%";
+  $("#mastersV").textContent = C.master_count;
+  $("#colCount").value = String(C.columns_count);
+}
+
+function renderCounts() {
+  const box = $("#counts");
+  box.innerHTML = "";
+  const opts = (sel) => `<option value="">Monitor's layout</option>` + S.layouts.map(l => `<option value="${l.id}" ${sel === l.id ? "selected" : ""}>${esc(l.name)}</option>`).join("");
+  for (let n = 1; n <= 6; n++) {
+    const key = String(n);
+    const chosen = C.count_layouts[key] || "";
+    const eff = chosen || C.default_layout;
+    const el = document.createElement("div");
+    el.className = "card count" + (chosen ? " custom" : "");
+    el.innerHTML = `<div class="hd"><b>${n === 6 ? "6+" : n}</b><span>window${n === 1 ? "" : "s"}</span></div><div class="pv"></div><select>${opts(chosen)}</select>`;
+    $("select", el).onchange = (e) => {
+      if (e.target.value) C.count_layouts[key] = e.target.value; else delete C.count_layouts[key];
+      save(); renderCounts();
+    };
+    box.appendChild(el);
+    preview(eff, [n], (m) => { $(".pv", el).innerHTML = svgScreen(m.rects[0], m.w, m.h, { highlightLast: true }); });
+  }
+}
+
+function renderGallery() {
+  const chips = $("#galleryChips");
+  chips.innerHTML = S.layouts.map(l => `<button class="chip ${l.id === gallery ? "on" : ""}" data-id="${l.id}">${esc(l.name)}</button>`).join("");
+  $$(".chip", chips).forEach(b => b.onclick = () => { gallery = b.dataset.id; renderGallery(); });
+  const strip = $("#strip");
+  const counts = [1, 2, 3, 4, 5, 6];
+  preview(gallery, counts, (m) => {
+    strip.innerHTML = m.rects.map((r, i) => `<figure>${svgScreen(r, m.w, m.h, { highlightLast: true })}<figcaption>${counts[i]} window${counts[i] === 1 ? "" : "s"}${counts[i] > 1 ? " · newest highlighted" : ""}</figcaption></figure>`).join("");
+  });
+}
+
+let pvTimer = 0;
+function schedulePreviews() {
+  if (page !== "layouts") return;
+  clearTimeout(pvTimer);
+  pvTimer = setTimeout(() => { renderCounts(); renderGallery(); $$("[data-pv]").forEach(pv => preview(pv.dataset.pv, [3], (m) => pv.innerHTML = svgScreen(m.rects[0], m.w, m.h, { numbers: false, highlightLast: true }))); }, 60);
+}
+
+function wireLayouts() {
+  $("#ratio").oninput = (e) => { C.master_ratio = +e.target.value / 100; $("#ratioV").textContent = e.target.value + "%"; save(); schedulePreviews(); };
+  $$("[data-step]").forEach(b => b.onclick = () => { C.master_count = Math.max(0, Math.min(6, C.master_count + +b.dataset.step)); $("#mastersV").textContent = C.master_count; save(); schedulePreviews(); });
+  $("#colCount").onchange = (e) => { C.columns_count = +e.target.value; save(); schedulePreviews(); };
+}
+
+// ---------------------------------------------------------------- shortcuts
+function keycaps(combo) {
+  return combo.split("+").map(k => {
+    const pretty = { Backslash: "\\", Equals: "=", Minus: "−", Left: "←", Right: "→", Up: "↑", Down: "↓", Enter: "Enter ↵", Comma: ",", Period: ".",
+      Slash: "/", Semicolon: ";", Quote: "'", Backtick: "`", LeftBracket: "[", RightBracket: "]", Esc: "Esc" }[k] || k;
+    return `<kbd>${esc(pretty)}</kbd>`;
+  }).join('<span class="plus">+</span>');
+}
+
+const norm = (c) => c.toLowerCase();
+function combosOf(name) { return C.keys[name] !== undefined ? (Array.isArray(C.keys[name]) ? C.keys[name] : [C.keys[name]]).filter(Boolean) : (S.actions.find(a => a.name === name).defaults || []); }
+function setCombos(name, list) {
+  const d = S.actions.find(a => a.name === name).defaults;
+  if (list.length === d.length && list.every((c, i) => c === d[i])) delete C.keys[name]; else C.keys[name] = list;
+}
+function ownerOf(combo, except) {
+  for (const a of S.actions) if (a.name !== except && combosOf(a.name).some(c => norm(c) === norm(combo))) return a;
+  return null;
+}
+
+function renderKeys() {
+  const q = $("#ksearch").value.trim().toLowerCase();
+  const box = $("#keyGroups");
+  box.innerHTML = "";
+  const groups = [...new Set(S.actions.map(a => a.group))];
+  for (const g of groups) {
+    const acts = S.actions.filter(a => a.group === g && (!q || a.label.toLowerCase().includes(q) || combosOf(a.name).some(c => c.toLowerCase().includes(q))));
+    if (!acts.length) continue;
+    const h = document.createElement("h2"); h.textContent = g; box.appendChild(h);
+    const card = document.createElement("div"); card.className = "card";
+    for (const a of acts) card.appendChild(keyRow(a));
+    box.appendChild(card);
+  }
+  if (!box.children.length) box.innerHTML = `<div class="empty">Nothing matches “${esc(q)}”.</div>`;
+}
+
+function keyRow(a) {
+  const list = combosOf(a.name);
+  const custom = C.keys[a.name] !== undefined;
+  const row = document.createElement("div");
+  row.className = "krow" + (custom ? " custom" : "");
+  row.dataset.name = a.name;
+  const rec = recording && recording.name === a.name;
+  const chips = list.map((c, i) => rec && recording.index === i ? "" :
+    `<span class="combo" data-i="${i}" title="Click to change">${keycaps(c)}<button class="x" data-del="${i}" title="Remove">×</button></span>`).join("");
+  const recUi = rec ? `<span class="recording"><i></i>Press a shortcut… <span style="font-weight:400;opacity:.8">Esc to cancel</span></span>` : "";
+  row.innerHTML = `<div class="lbl"><b>${esc(a.label)}</b><span class="changed" title="Changed from default"></span><button class="reset">Reset</button></div>
+    <div class="combos">${list.length || rec ? "" : '<span class="unset">Not set</span>'}${chips}${recUi}${!rec && list.length < 3 ? '<button class="add" title="Add a shortcut">+</button>' : ""}</div>`;
+  const m = rowMsg[a.name];
+  if (m) {
+    const div = document.createElement("div");
+    div.className = "msg " + m.kind;
+    div.innerHTML = `<span>${m.html}</span><span class="sp"></span>` + (m.conflict ? `<button class="btn primary">Use it here</button><button class="btn">Cancel</button>` : "");
+    if (m.conflict) {
+      const [use, cancel] = $$("button", div);
+      use.onclick = () => {
+        const { combo, from, index } = m.conflict;
+        setCombos(from.name, combosOf(from.name).filter(c => norm(c) !== norm(combo)));
+        applyCombo(a.name, combo, index, m.conflict.note);
+      };
+      cancel.onclick = () => { delete rowMsg[a.name]; renderKeys(); };
+    }
+    row.appendChild(div);
+  }
+  const add = $(".add", row); if (add) add.onclick = () => startRecording(a.name, -1);
+  $$(".combo", row).forEach(el => el.onclick = (e) => { if (!e.target.closest(".x")) startRecording(a.name, +el.dataset.i); });
+  $$("[data-del]", row).forEach(b => b.onclick = (e) => {
+    e.stopPropagation();
+    const l = combosOf(a.name).slice(); l.splice(+b.dataset.del, 1);
+    setCombos(a.name, l); delete rowMsg[a.name]; save(); renderKeys(); refreshKeyRefs();
+  });
+  $(".reset", row).onclick = () => { delete C.keys[a.name]; delete rowMsg[a.name]; save(); renderKeys(); refreshKeyRefs(); };
+  return row;
+}
+
+function startRecording(name, index) {
+  rowMsg = {};
+  recording = { name, index };
+  send({ cmd: "record", on: true });
+  renderKeys();
+}
+function stopRecording() {
+  if (!recording) return;
+  recording = null;
+  send({ cmd: "record", on: false });
+  renderKeys();
+}
+
+function applyCombo(name, combo, index, note) {
+  const l = combosOf(name).slice();
+  if (index >= 0 && index < l.length) l[index] = combo; else if (!l.some(c => norm(c) === norm(combo))) l.push(combo);
+  setCombos(name, l);
+  rowMsg = {};
+  if (note) rowMsg[name] = { kind: "warn", html: esc(note) };
+  save(); renderKeys(); refreshKeyRefs();
+}
+
+function onRecorded(m) {
+  if (!recording) return;
+  const { name, index } = recording;
+  recording = null;
+  if (m.cancel) { renderKeys(); return; }
+  if (m.error) { rowMsg = { [name]: { kind: "bad", html: `${keycaps(m.combo)} &nbsp;${esc(m.error)}` } }; renderKeys(); return; }
+  const owner = ownerOf(m.combo, name);
+  if (owner) {
+    rowMsg = { [name]: { kind: "warn", html: `${keycaps(m.combo)} &nbsp;is already used for <b>${esc(owner.label)}</b>.`, conflict: { combo: m.combo, from: owner, index, note: m.note } } };
+    renderKeys();
+    return;
+  }
+  applyCombo(name, m.combo, index, m.note);
+}
+
+function refreshKeyRefs() { S.keys.toggle_enabled = combosOf("toggle_enabled"); renderGeneral(); }
+
+function wireKeys() {
+  $("#ksearch").oninput = () => renderKeys();
+  $("#kresetAll").onclick = () => { C.keys = {}; rowMsg = {}; save(); renderKeys(); refreshKeyRefs(); toast("Shortcuts reset"); };
+  window.addEventListener("blur", () => { if (recording) stopRecording(); });
+}
+
+// ---------------------------------------------------------------- rules
+const RULES = { float: { exes: "float_exes", classes: "float_classes", titles: "float_titles" }, ignore: { exes: "ignore_exes", classes: "ignore_classes", titles: "ignore_titles" } };
+const KIND = { exes: "App", classes: "Class", titles: "Title" };
+function renderRules() {
+  for (const box of $$("[data-rule]")) {
+    const which = RULES[box.dataset.rule];
+    const list = $(".rules", box);
+    const items = [];
+    for (const [k, field] of Object.entries(which)) for (const v of C[field]) items.push([k, field, v]);
+    list.innerHTML = items.length ? items.map(([k, f, v], i) => `<div class="rule"><span class="kind">${KIND[k]}</span><span class="v" title="${esc(v)}">${esc(v)}</span><button data-f="${f}" data-v="${esc(v)}" title="Remove">×</button></div>`).join("")
+      : `<div class="empty">No rules yet.</div>`;
+    $$("button", list).forEach(b => b.onclick = () => { C[b.dataset.f] = C[b.dataset.f].filter(x => x !== b.dataset.v); save(); renderRules(); });
+  }
+}
+function addRule(box, kind, value) {
+  value = value.trim();
+  if (!value) return;
+  const field = RULES[box.dataset.rule][kind];
+  if (!C[field].some(x => x.toLowerCase() === value.toLowerCase())) C[field].push(value);
+  save(); renderRules();
+}
+function wireRules() {
+  for (const box of $$("[data-rule]")) {
+    const [kindSel] = $$(".addrule select", box);
+    const input = $(".addrule input", box);
+    const go = () => { addRule(box, kindSel.value, input.value); input.value = ""; };
+    $(".addrule .btn", box).onclick = go;
+    input.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    $(".pick select", box).onchange = (e) => {
+      if (!e.target.value) return;
+      const [kind, v] = JSON.parse(e.target.value);
+      addRule(box, kind, v); e.target.value = "";
+    };
+  }
+}
+function fillPickers(list) {
+  for (const sel of $$(".pick select")) {
+    sel.innerHTML = `<option value="">Pick from open windows…</option>` + list.map(w =>
+      `<optgroup label="${esc(w.title.slice(0, 60))}"><option value='${esc(JSON.stringify(["exes", w.exe]))}'>App: ${esc(w.exe)}</option><option value='${esc(JSON.stringify(["classes", w.class]))}'>Class: ${esc(w.class)}</option></optgroup>`).join("");
+  }
+}
+
+// ---------------------------------------------------------------- monitors
+function renderMonitors() {
+  const mons = S.monitors;
+  if (!selMon || !mons.some(m => m.key === selMon)) selMon = (mons.find(m => m.primary) || mons[0] || {}).key;
+  const map = $("#monMap");
+  const minX = Math.min(...mons.map(m => m.bounds[0])), minY = Math.min(...mons.map(m => m.bounds[1]));
+  const maxX = Math.max(...mons.map(m => m.bounds[0] + m.bounds[2])), maxY = Math.max(...mons.map(m => m.bounds[1] + m.bounds[3]));
+  const W = map.clientWidth - 40, H = map.clientHeight - 40;
+  const k = Math.min(W / (maxX - minX), H / (maxY - minY));
+  const ox = 20 + (W - (maxX - minX) * k) / 2, oy = 20 + (H - (maxY - minY) * k) / 2;
+  map.innerHTML = mons.map(m => {
+    const [x, y, w, h] = m.bounds;
+    return `<div class="mon ${m.key === selMon ? "sel" : ""}" data-key="${esc(m.key)}" style="left:${ox + (x - minX) * k + 3}px;top:${oy + (y - minY) * k + 3}px;width:${w * k - 6}px;height:${h * k - 6}px"><b>${m.index}</b><small>${esc(layoutName(m.layout))}</small></div>`;
+  }).join("");
+  $$(".mon", map).forEach(el => el.onclick = () => { selMon = el.dataset.key; renderMonitors(); });
+  $("#monHint").textContent = mons.length === 1 ? "One monitor connected. Add another and it gets its own layout automatically." : `${mons.length} monitors connected.`;
+  const cards = $("#monCards");
+  cards.innerHTML = "";
+  for (const m of mons) {
+    const el = document.createElement("div");
+    el.className = "card moncard" + (m.key === selMon ? " sel" : "");
+    const [, , w, h] = m.bounds;
+    el.innerHTML = `<div class="hd"><div class="num">${m.index}</div><div><b>${esc(m.name)}</b><span>${m.primary ? "Main display" : "Extended display"}</span></div></div>
+      <dl class="kv"><dt>Resolution</dt><dd>${w} × ${h}</dd><dt>Scale</dt><dd>${Math.round(m.scale * 100)}%</dd><dt>Tiled windows</dt><dd>${m.windows}</dd></dl>
+      <div class="pv"></div>
+      <div class="row" style="padding:0;min-height:0"><div class="txt"><b>Layout${C.layout_per_desktop ? " on this desktop" : ""}</b></div><div class="ctl"><select>${S.layouts.map(l => `<option value="${l.id}" ${l.id === m.layout ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></div></div>`;
+    $("select", el).onchange = (e) => send({ cmd: "monitor_layout", key: m.key, layout: e.target.value });
+    el.onclick = (e) => { if (!e.target.closest("select") && selMon !== m.key) { selMon = m.key; renderMonitors(); } };
+    cards.appendChild(el);
+    const n = Math.max(1, Math.min(6, m.windows || 3));
+    preview(m.layout, [n], (r) => { $(".pv", el).innerHTML = svgScreen(r.rects[0], r.w, r.h, {}); }, null, m.work[2] / m.work[3]);
+  }
+  renderGeneral();
+}
+
+// ---------------------------------------------------------------- about
+function wireAbout() {
+  $("#openFile").onclick = () => send({ cmd: "open_file" });
+  $("#identify").onclick = () => send({ cmd: "identify" });
+  $("#resetEverything").onclick = () => {
+    if (!confirm("Put every setting and shortcut back to the defaults?")) return;
+    C = structuredClone(S.defaults); rowMsg = {}; edgeMode = null; save(); renderAll(); toast("Everything reset");
+  };
+}
+
+// ---------------------------------------------------------------- boot
+function renderAll() {
+  renderGeneral(); renderKeys(); renderRules();
+  if (page === "layouts") renderLayouts();
+  if (page === "monitors") renderMonitors();
+}
+
+let wired = false;
+function boot() {
+  $("#ver").textContent = "Version " + S.version;
+  $("#ver2").textContent = S.version;
+  $("#cfgPath").textContent = S.configPath;
+  if (!wired) { buildNav(); wireGeneral(); wireLayouts(); wireKeys(); wireRules(); wireAbout(); wired = true; }
+  renderAll();
+  show(page);
+}
+
+window.addEventListener("resize", () => { if (page === "monitors" && S) renderMonitors(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && recording) { e.preventDefault(); stopRecording(); }
+  if (e.ctrlKey && e.key.toLowerCase() === "w") { e.preventDefault(); send({ cmd: "close" }); }
+  if (e.key === "F5" || (e.ctrlKey && e.key.toLowerCase() === "r")) e.preventDefault();
+});
+document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input")) e.preventDefault(); });
+send({ cmd: "init" });
+</script>
+</body>
+</html>

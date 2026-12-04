@@ -1,13 +1,17 @@
 #![windows_subsystem = "windows"]
 //! Lattice: Krohnkite-style automatic tiling for Windows.
 
+mod columns;
 mod config;
-mod help;
+mod dwindle;
 mod hook;
+mod ipc;
 mod layout;
 mod osd;
 mod reg;
+mod settings;
 mod tiler;
+mod vd;
 mod win;
 
 use config::Action;
@@ -18,6 +22,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use tiler::{Feedback, Tiler};
 use win::wide;
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::LibraryLoader::*;
 use windows_sys::Win32::System::Threading::CreateMutexW;
@@ -30,7 +35,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const WM_APP_EVENT: u32 = WM_APP + 2;
 const WM_APP_TRAY: u32 = WM_APP + 3;
-const WM_APP_PING: u32 = WM_APP + 4;
+const WM_APP_SHOW_SETTINGS: u32 = WM_APP + 4;
 const TIMER_RETILE: usize = 1;
 const COPYDATA_ACTION: usize = 0x4C41;
 
@@ -52,18 +57,20 @@ const EV_UNCLOAKED: u32 = 0x8018;
 const CMD_TOGGLE: usize = 1;
 const CMD_RETILE: usize = 2;
 const CMD_AUTOSTART: usize = 3;
-const CMD_EDIT: usize = 4;
+const CMD_SETTINGS: usize = 4;
 const CMD_RELOAD: usize = 5;
-const CMD_HELP: usize = 6;
+const CMD_SHORTCUTS: usize = 6;
 const CMD_QUIT: usize = 7;
 const CMD_LAYOUT0: usize = 100;
 
 static MAIN: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
 
-struct App {
-    t: Tiler,
-    main: HWND,
+pub struct App {
+    pub t: Tiler,
+    pub main: HWND,
     osd: osd::Osd,
+    /// Extra badges for "Identify monitors".
+    pub osds: Vec<osd::Osd>,
     icon_on: HICON,
     icon_off: HICON,
     taskbar_created: u32,
@@ -88,12 +95,26 @@ fn message_box(text: &str, warn: bool) {
     unsafe { MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), flags | MB_OK | MB_SETFOREGROUND) };
 }
 
+/// Open the Settings window (optionally on a given page), explaining if WebView2 is missing.
+fn open_settings(main: HWND, page: Option<&str>) {
+    if let Err(e) = settings::open(main, page) {
+        message_box(
+            &format!(
+                "The Settings window needs the Microsoft Edge WebView2 Runtime, which couldn't be started:\n\n{e}\n\n\
+                 It comes with Windows 11 and can be installed for Windows 10 from Microsoft's website. \
+                 Meanwhile you can edit %APPDATA%\\Lattice\\config.toml by hand."
+            ),
+            true,
+        );
+    }
+}
+
 impl App {
-    fn schedule_retile(&self) {
+    pub fn schedule_retile(&self) {
         unsafe { SetTimer(self.main, TIMER_RETILE, 40, None) };
     }
 
-    fn osd(&mut self, text: &str) {
+    pub fn osd(&mut self, text: &str) {
         if !self.t.cfg.show_osd {
             return;
         }
@@ -101,6 +122,17 @@ impl App {
         let mons = win::monitors();
         if let Some(m) = mons.iter().find(|m| m.key == key).or(mons.first()) {
             self.osd.show(text, m);
+        }
+    }
+
+    /// Big number on every monitor, matching the Monitors page.
+    pub fn identify_monitors(&mut self) {
+        let mons = win::monitors();
+        while self.osds.len() < mons.len() {
+            self.osds.push(osd::Osd::new());
+        }
+        for (i, m) in mons.iter().enumerate() {
+            self.osds[i].show(&format!("{}  ·  {}", i + 1, m.name), m);
         }
     }
 
@@ -125,7 +157,7 @@ impl App {
         }
     }
 
-    fn set_enabled(&mut self, on: bool) {
+    pub fn set_enabled(&mut self, on: bool) {
         self.t.enabled = on;
         hook::set_enabled(on);
         reg::set_enabled(on);
@@ -135,24 +167,54 @@ impl App {
             self.t.rescan();
             self.t.retile();
         }
+        if settings::is_open() {
+            ipc::push_state(self);
+        }
+    }
+
+    /// Switch to a new configuration without forgetting window state.
+    pub fn apply_config(&mut self, cfg: config::Config) -> Vec<String> {
+        let (binds, bad) = cfg.bindings();
+        hook::set_bindings(binds);
+        let cycle = cfg.cycle();
+        let default = cfg.default_layout();
+        for s in self.t.surfaces.values_mut() {
+            if !cycle.contains(&s.layout) {
+                s.layout = default;
+            }
+        }
+        let rules_changed = {
+            let o = &self.t.cfg;
+            o.float_classes != cfg.float_classes
+                || o.float_exes != cfg.float_exes
+                || o.float_titles != cfg.float_titles
+                || o.ignore_classes != cfg.ignore_classes
+                || o.ignore_exes != cfg.ignore_exes
+                || o.ignore_titles != cfg.ignore_titles
+                || o.float_dialogs != cfg.float_dialogs
+        };
+        self.t.cfg = cfg;
+        if rules_changed {
+            // Re-judge every window against the new float/ignore rules.
+            self.t.wins.clear();
+            self.t.rescan();
+        }
+        self.t.retile();
+        bad
     }
 
     fn reload(&mut self) -> Option<String> {
         let (cfg, err) = config::load();
-        let (binds, bad) = cfg.bindings();
-        hook::set_bindings(binds);
-        // Layout/ratio per monitor reset to the new defaults.
-        self.t.cfg = cfg;
-        self.t.mons.clear();
-        self.t.wins.clear();
-        self.t.rescan();
-        self.t.retile();
+        let bad = self.apply_config(cfg);
+        if settings::is_open() {
+            ipc::push_state(self);
+        }
         let mut msgs = vec![];
         if let Some(e) = err {
             msgs.push(format!("Your settings file has an error, so defaults are in use:\n\n{e}"));
         }
         if !bad.is_empty() {
-            msgs.push(format!("These shortcuts weren't understood and were skipped:\n\n{}", bad.join("\n")));
+            msgs.push(format!("These shortcuts were skipped:\n\n{}", bad.join("\n")));
         }
         if msgs.is_empty() { None } else { Some(msgs.join("\n\n")) }
     }
@@ -161,7 +223,19 @@ impl App {
         let t = &mut self.t;
         let managed = t.index_of(h).is_some();
         let retile = match ev {
-            EV_SHOW | EV_FOREGROUND | EV_NAMECHANGE => t.consider(h),
+            EV_FOREGROUND => {
+                let added = t.consider(h);
+                t.focused(h);
+                if t.cfg.mouse_follows_focus == "always" && t.index_of(h).is_some() {
+                    let r = win::visual_rect(h);
+                    let (x, y) = win::cursor();
+                    if !r.contains(x, y) {
+                        win::set_cursor(r.cx(), r.cy());
+                    }
+                }
+                added
+            }
+            EV_SHOW | EV_NAMECHANGE => t.consider(h),
             EV_UNCLOAKED | EV_MINIMIZEEND => t.consider(h) || managed,
             EV_CLOAKED | EV_MINIMIZESTART => managed,
             EV_HIDE => managed && !win::visible(h) && t.forget(h),
@@ -179,27 +253,28 @@ impl App {
         }
     }
 
-    fn on_action(&mut self, a: Action) {
-        if a == Action::ToggleEnabled {
-            let on = !self.t.enabled;
-            self.set_enabled(on);
-            return;
-        }
-        if let Feedback::Osd(text) = self.t.act(a) {
-            self.osd(&text);
+    pub fn on_action(&mut self, a: Action) {
+        match a {
+            Action::ToggleEnabled => {
+                let on = !self.t.enabled;
+                self.set_enabled(on);
+            }
+            Action::OpenSettings => {
+                unsafe { PostMessageW(self.main, WM_APP_SHOW_SETTINGS, 0, 0) };
+            }
+            _ => {
+                if let Feedback::Osd(text) = self.t.act(a) {
+                    self.osd(&text);
+                }
+                if settings::is_open() && matches!(a, Action::SetLayout(_) | Action::NextLayout | Action::PrevLayout) {
+                    ipc::push_monitors(self);
+                }
+            }
         }
     }
 }
 
-unsafe extern "system" fn on_win_event(
-    _: HWINEVENTHOOK,
-    ev: u32,
-    h: HWND,
-    obj: i32,
-    child: i32,
-    _: u32,
-    _: u32,
-) {
+unsafe extern "system" fn on_win_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
     if obj != OBJID_WINDOW || child != 0 || h.is_null() {
         return;
     }
@@ -225,39 +300,33 @@ fn show_menu(main: HWND) {
         }
         AppendMenuW(m, f, id, wide(text).as_ptr());
     };
-    let label = |text: &str, key: &str| {
-        let c = cfg.combo_for(key);
-        if c.is_empty() { text.to_string() } else { format!("{text}\t{c}") }
+    let label = |text: &str, key: &str| match cfg.combos_for(key).first() {
+        Some(c) => format!("{text}\t{c}"),
+        None => text.to_string(),
     };
     unsafe {
         let m = CreatePopupMenu();
         let sub = CreatePopupMenu();
-        item(m, 0, &format!("Lattice {VERSION}"), false, true);
+        item(m, CMD_SETTINGS, "Settings…", false, false);
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         item(m, CMD_TOGGLE, &label("Tiling enabled", "toggle_enabled"), enabled, false);
         for (i, l) in layout::ALL.iter().enumerate() {
             item(sub, CMD_LAYOUT0 + i, &label(l.name(), &format!("layout_{}", l.id())), *l == cur, !enabled);
         }
-        AppendMenuW(
-            m,
-            MF_POPUP | if enabled { 0 } else { MF_GRAYED },
-            sub as usize,
-            wide(&format!("Layout: {}", cur.name())).as_ptr(),
-        );
+        AppendMenuW(m, MF_POPUP | if enabled { 0 } else { MF_GRAYED }, sub as usize, wide(&format!("Layout: {}", cur.name())).as_ptr());
         item(m, CMD_RETILE, &label("Retile now", "retile"), false, !enabled);
         AppendMenuW(m, MF_SEPARATOR, 0, null());
+        item(m, CMD_SHORTCUTS, "Keyboard shortcuts…", false, false);
         item(m, CMD_AUTOSTART, "Start with Windows", autostart, false);
-        item(m, CMD_EDIT, "Edit settings…", false, false);
-        item(m, CMD_RELOAD, "Reload settings", false, false);
-        item(m, CMD_HELP, "Keyboard shortcuts…", false, false);
+        item(m, CMD_RELOAD, "Reload settings file", false, false);
         AppendMenuW(m, MF_SEPARATOR, 0, null());
-        item(m, CMD_QUIT, "Quit Lattice", false, false);
+        item(m, CMD_QUIT, &format!("Quit Lattice {VERSION}"), false, false);
 
         let (x, y) = win::cursor();
         SetForegroundWindow(main);
         let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, x, y, 0, main, null()) as usize;
         PostMessageW(main, WM_NULL, 0, 0);
-        DestroyMenu(m); // also destroys the submenu
+        DestroyMenu(m);
         run_command(main, cmd);
     }
 }
@@ -271,12 +340,16 @@ fn run_command(main: HWND, cmd: usize) {
         CMD_RETILE => {
             with_app(|a| a.on_action(Action::Retile));
         }
-        CMD_AUTOSTART => reg::set_autostart(!reg::autostart()),
-        CMD_EDIT => unsafe {
-            let _ = config::load(); // makes sure the file exists
-            let file = wide(&format!("\"{}\"", config::path().display()));
-            ShellExecuteW(main, wide("open").as_ptr(), wide("notepad.exe").as_ptr(), file.as_ptr(), null(), SW_SHOWNORMAL);
-        },
+        CMD_AUTOSTART => {
+            reg::set_autostart(!reg::autostart());
+            with_app(|a| {
+                if settings::is_open() {
+                    ipc::push_state(a)
+                }
+            });
+        }
+        CMD_SETTINGS => open_settings(main, None),
+        CMD_SHORTCUTS => open_settings(main, Some("shortcuts")),
         CMD_RELOAD => {
             popup = with_app(|a| {
                 let e = a.reload();
@@ -286,11 +359,6 @@ fn run_command(main: HWND, cmd: usize) {
                 e
             })
             .flatten();
-        }
-        CMD_HELP => {
-            if let Some(cfg) = with_app(|a| a.t.cfg.clone()) {
-                help::open(&cfg, main);
-            }
         }
         CMD_QUIT => unsafe {
             DestroyWindow(main);
@@ -313,10 +381,26 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             win::send_mask_key();
             if let Some(a) = hook::action_at(wp) {
                 if with_app(|app| app.on_action(a)).is_none() {
-                    // Busy (e.g. a menu is open): try again shortly.
-                    PostMessageW(h, msg, wp, lp);
+                    PostMessageW(h, msg, wp, lp); // busy (e.g. a menu is open): retry
                 }
             }
+            0
+        }
+        hook::WM_APP_RECORDED => {
+            win::send_mask_key();
+            ipc::recorded(((wp >> 16) & 0xFF) as u8, (wp & 0xFFFF) as u32);
+            0
+        }
+        settings::WM_APP_IPC => {
+            for m in settings::take_messages() {
+                if let Some(Some(page)) = with_app(|a| ipc::handle(a, &m)) {
+                    settings::send(&page);
+                }
+            }
+            0
+        }
+        WM_APP_SHOW_SETTINGS => {
+            open_settings(h, None);
             0
         }
         WM_APP_EVENT => {
@@ -328,9 +412,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_APP_TRAY => {
             match (lp & 0xFFFF) as u32 {
                 WM_CONTEXTMENU | WM_RBUTTONUP => show_menu(h),
-                NIN_SELECT | 0x401 => {
-                    with_app(|a| a.on_action(Action::ToggleEnabled));
-                }
+                NIN_SELECT | 0x401 => open_settings(h, None),
                 _ => {}
             }
             0
@@ -351,10 +433,6 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 None => 0,
             }
         }
-        WM_APP_PING => {
-            with_app(|a| a.osd("Lattice is already running"));
-            0
-        }
         WM_TIMER if wp == TIMER_RETILE => {
             KillTimer(h, TIMER_RETILE);
             if with_app(|a| a.t.retile()).is_none() {
@@ -363,7 +441,12 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         WM_DISPLAYCHANGE | WM_DPICHANGED => {
-            with_app(|a| a.schedule_retile());
+            with_app(|a| {
+                a.schedule_retile();
+                if settings::is_open() {
+                    ipc::push_monitors(a);
+                }
+            });
             0
         }
         WM_SETTINGCHANGE => {
@@ -384,6 +467,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         WM_DESTROY => {
+            settings::close();
             PostQuitMessage(0);
             0
         }
@@ -422,18 +506,15 @@ fn send_action(name: &str) -> i32 {
         if other.is_null() {
             return 2;
         }
-        let cds = COPYDATASTRUCT {
-            dwData: COPYDATA_ACTION,
-            cbData: name.len() as u32,
-            lpData: name.as_ptr() as *mut core::ffi::c_void,
-        };
+        let cds = COPYDATASTRUCT { dwData: COPYDATA_ACTION, cbData: name.len() as u32, lpData: name.as_ptr() as *mut core::ffi::c_void };
         if SendMessageW(other, WM_COPYDATA, 0, &cds as *const _ as LPARAM) == 1 { 0 } else { 1 }
     }
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() >= 2 && args[1] == "--quit" {
+    let arg = args.get(1).map(|s| s.as_str());
+    if arg == Some("--quit") {
         // Used by the installer before upgrading or uninstalling.
         unsafe {
             let other = FindWindowW(wide("LatticeMain").as_ptr(), null());
@@ -443,20 +524,23 @@ fn main() {
         }
         return;
     }
-    if args.len() >= 3 && args[1] == "--do" {
-        std::process::exit(send_action(&args[2]));
+    if arg == Some("--do") {
+        std::process::exit(send_action(args.get(2).map(|s| s.as_str()).unwrap_or("")));
     }
     unsafe {
-        // One instance per user session; the installer also uses this name.
+        // One instance per user session; launching again opens Settings in the running one.
         CreateMutexW(null(), 1, wide("Lattice.SingleInstance").as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let other = FindWindowW(wide("LatticeMain").as_ptr(), null());
             if !other.is_null() {
-                PostMessageW(other, WM_APP_PING, 0, 0);
+                // Let the running copy bring its window to the front.
+                AllowSetForegroundWindow(u32::MAX);
+                PostMessageW(other, WM_APP_SHOW_SETTINGS, 0, 0);
             }
             return;
         }
 
+        CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
         // Physical pixels everywhere, per monitor (gaps and placement depend on it).
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         allow_dark_menus();
@@ -473,20 +557,7 @@ fn main() {
         };
         RegisterClassExW(&wc);
         // A real (hidden) top-level window, so we receive display and session broadcasts.
-        let main = CreateWindowExW(
-            WS_EX_TOOLWINDOW,
-            cls.as_ptr(),
-            wide("Lattice").as_ptr(),
-            WS_POPUP,
-            0,
-            0,
-            0,
-            0,
-            null_mut(),
-            null_mut(),
-            inst,
-            null(),
-        );
+        let main = CreateWindowExW(WS_EX_TOOLWINDOW, cls.as_ptr(), wide("Lattice").as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), inst, null());
         MAIN.store(main, Ordering::Relaxed);
 
         let small = GetSystemMetrics(SM_CXSMICON);
@@ -502,6 +573,7 @@ fn main() {
             t: Tiler::new(cfg, enabled),
             main,
             osd: osd::Osd::new(),
+            osds: vec![],
             icon_on: load_small(1),
             icon_off: load_small(2),
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
@@ -524,10 +596,10 @@ fn main() {
             message_box(&format!("Your settings file has an error, so defaults are in use:\n\n{e}"), true);
         }
         if !bad_keys.is_empty() {
-            message_box(
-                &format!("These shortcuts weren't understood and were skipped:\n\n{}", bad_keys.join("\n")),
-                true,
-            );
+            message_box(&format!("These shortcuts were skipped:\n\n{}", bad_keys.join("\n")), true);
+        }
+        if args.iter().any(|a| a == "--settings") {
+            open_settings(main, None);
         }
 
         let mut msg: MSG = std::mem::zeroed();
