@@ -167,6 +167,7 @@ select option { background: var(--card); }
 kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: center; padding: 6px 8px; border-radius: 6px;
   background: var(--key); border: 1px solid var(--key-line); border-bottom-width: 2px; color: var(--key-ink); display: inline-block; }
 .plus { color: var(--faint); font-size: 11px; }
+.keys { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; vertical-align: middle; }
 .add { border: 1px dashed var(--line-strong); background: none; color: var(--muted); border-radius: 8px; height: 30px; padding: 0 10px; font-size: 13px; }
 .add:hover { border-color: var(--accent); color: var(--accent); }
 .unset { color: var(--faint); font-size: 13px; margin-right: 4px; }
@@ -250,6 +251,9 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
   h1 { font-size: 23px; }
   .row { flex-wrap: wrap; padding: 14px 16px; }
   .row .ctl { width: 100%; justify-content: flex-start; }
+  .row:has(> .ctl > .tg:only-child) { flex-wrap: nowrap; }
+  .row:has(> .ctl > .tg:only-child) .ctl { width: auto; }
+  .hero .ctl { width: auto; margin-left: auto; }
   .hero { flex-wrap: wrap; }
   input[type=range] { width: 100%; flex: 1; }
   .row .ctl .slider { width: 100%; }
@@ -378,7 +382,7 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
       <h2>Settings file</h2>
       <div class="card stack">
         <div class="row"><div class="txt"><b>Saved automatically</b><span class="path" id="cfgPath"></span></div><div class="ctl"><button class="btn" id="openFile">Open in Notepad</button></div></div>
-        <div class="row"><div class="txt"><b>Scripting</b><span>Run any action from a script, AutoHotkey or a Stream Deck: <span class="path">lattice.exe --do next_layout</span></span></div></div>
+        <div class="row"><div class="txt"><b>Scripting</b><span>Run any action from a script, AutoHotkey or a Stream Deck: <span class="path" style="white-space:nowrap">lattice.exe --do next_layout</span></span></div></div>
         <div class="row"><div class="txt"><b>Start over</b><span>Put every setting and shortcut back to the defaults.</span></div><div class="ctl"><button class="btn" id="resetEverything">Reset everything</button></div></div>
       </div>
     </section>
@@ -635,7 +639,7 @@ function keycaps(combo) {
     const pretty = { Backslash: "\\", Equals: "=", Minus: "−", Left: "←", Right: "→", Up: "↑", Down: "↓", Enter: "Enter ↵", Comma: ",", Period: ".",
       Slash: "/", Semicolon: ";", Quote: "'", Backtick: "`", LeftBracket: "[", RightBracket: "]", Esc: "Esc" }[k] || k;
     return `<kbd>${esc(pretty)}</kbd>`;
-  }).join('<span class="plus">+</span>');
+  }).join('<span class="plus">+</span>').replace(/^/, '<span class="keys">') + "</span>";
 }
 
 const norm = (c) => c.toLowerCase();

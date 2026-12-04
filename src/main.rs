@@ -378,7 +378,6 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     let taskbar_created = with_app(|a| a.taskbar_created).unwrap_or(u32::MAX);
     match msg {
         hook::WM_APP_ACTION => {
-            win::send_mask_key();
             if let Some(a) = hook::action_at(wp) {
                 if with_app(|app| app.on_action(a)).is_none() {
                     PostMessageW(h, msg, wp, lp); // busy (e.g. a menu is open): retry
@@ -387,7 +386,6 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         hook::WM_APP_RECORDED => {
-            win::send_mask_key();
             ipc::recorded(((wp >> 16) & 0xFF) as u8, (wp & 0xFFFF) as u32);
             0
         }

@@ -13,36 +13,45 @@ It can start with Windows, and you can uninstall it from *Settings → Apps*.
 
 ## Use
 
-- **Click the tray icon** to pause or resume tiling. **Right-click** it for layouts, settings and quit.
-- All shortcuts use **Win + Alt**, so they don't clash with Windows' own Win-key shortcuts:
+- **Click the tray icon** to open Settings. **Right-click** it for layouts, pause/resume, and quit.
+- The default shortcuts copy a typical Krohnkite setup, with **Win** in place of Meta:
 
-| Keys (Win + Alt + …) | Does |
+| Keys | Does |
 |---|---|
-| `J` / `K` | Focus next / previous window |
-| `Shift+J` / `Shift+K` | Move window down / up the stack |
-| `Enter` | Make this window the master |
-| `H` / `L` | Shrink / grow the master area |
-| `I` / `D` | More / fewer windows in the master area |
-| `F` / `Shift+F` | Float this window / everything on this monitor |
-| `\` / `Shift+\` | Next / previous layout |
-| `T` `M` `C` `S` `Q` `G` | Tile, Monocle, Three Column, Spiral, Quarter, Floating |
-| `Shift+H` / `Shift+L` | Send window to previous / next monitor |
-| `Ctrl+H` / `Ctrl+L` | Focus previous / next monitor |
-| `R` | Re-scan and retile |
-| `P` | Pause / resume |
+| `Win` + arrows | Focus the window in that direction (carries on to the next monitor) |
+| `Win+Shift` + arrows | Move the window that way |
+| `Win+=` / `Win+-` | Grow / shrink width |
+| `Win+Shift+=` / `Win+Shift+-` | Grow / shrink height |
+| `Win+\` / `Win+Shift+\` | Next / previous layout |
+| `Win+J` | Rotate the split around this window |
+| `Win+T` | Float / tile this window |
+| `Win+Alt+P` | Pause / resume |
+
+Every action can be bound in *Settings → Shortcuts*: click **+** and press the keys. Lattice can take over
+shortcuts Windows uses (like Win+arrows for Snap) and gives them back while paused. Windows won't let any app use
+Win+L or Ctrl+Alt+Del, so Krohnkite's Meta+L is on `Win+\` instead.
 
 With the mouse, drag a window onto another one to swap them, or onto another monitor to move it there.
-In the Tile layout you can also drag the inner edge of a window to resize the split. A maximised window drops out of the tiling until you restore it.
+Maximise a window to lift it out of the tiling until you restore it. Apps that open already maximised
+(browsers, Explorer) are tiled like any other window.
 
-**Layouts:** Tile, Monocle, Three Column, Spiral, Spread, Stair, Quarter, Floating. Each monitor has its own layout.
+**Layouts:** Binary Tree, Columns, Tile, Monocle, Three Column, Spiral, Spread, Stair, Quarter, Floating.
+Every monitor, and every virtual desktop, keeps its own layout.
 
 ## Settings
 
-Choose *Edit settings…* from the tray menu. It opens `%APPDATA%\Lattice\config.toml`, where you can change
-gaps, the master size, which layouts the cycle goes through, every shortcut, and which apps always float or are
-left alone. Save the file, then choose *Reload settings*.
+*Settings* (tray click, Start menu, or `lattice.exe --settings`) covers everything:
 
-To control Lattice from scripts, AutoHotkey or a Stream Deck, run `lattice.exe --do <action>`, for example `lattice.exe --do next_layout`. The action names are the ones listed in `config.toml`.
+- **Tiling:** which layouts you cycle through and in what order, the default, previews for 1–6 windows,
+  and an automatic layout for each window count (say, Monocle for one window and Columns for 2–3).
+- **Shortcuts:** record, add, remove or reset any shortcut, with clashes flagged.
+- **General:** gaps, pointer-follows-focus, where new windows go, start with Windows.
+- **Window rules:** apps that always float or are left alone. You can pick them from your open windows.
+- **Monitors:** how your screens are arranged, and the layout on each.
+
+Changes save straight away to `%APPDATA%\Lattice\config.toml`.
+
+To control Lattice from scripts, AutoHotkey or a Stream Deck, run `lattice.exe --do <action>`, for example `lattice.exe --do next_layout`.
 
 ## Limits
 
@@ -59,7 +68,8 @@ cargo build --release
 ```
 
 `tools/vm-build.sh` does the same from Linux over SSH to a Windows machine. `tools/vm-run.sh` and the scripts
-in `tests/` run checks inside the signed-in Windows session. `cargo test` covers the layout maths and config parsing.
+in `tests/` run checks inside the signed-in Windows session. `cargo test` covers the layout maths (including a simulated three-monitor arrangement), the Binary Tree and Columns layouts, and config parsing.
+The Settings window is a WebView2 page (`ui/settings.html`); `WebView2Loader.dll` from the build has to sit next to `lattice.exe`.
 
 ## License
 

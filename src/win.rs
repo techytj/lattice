@@ -195,6 +195,10 @@ pub fn place(h: HWND, target: Rect) {
     }
 }
 
+pub fn restore(h: HWND) {
+    unsafe { ShowWindow(h, SW_RESTORE) };
+}
+
 pub fn foreground() -> HWND {
     unsafe { GetForegroundWindow() }
 }

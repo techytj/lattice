@@ -4,40 +4,34 @@ LATTICE - automatic tiling for Windows
 Lattice arranges your windows so they never overlap, like the Krohnkite
 tiling script for KDE. It lives in the system tray.
 
-  Click the tray icon ............ pause / resume tiling
-  Right-click the tray icon ...... layouts, settings, shortcuts, quit
+  Click the tray icon ............ open Settings
+  Right-click the tray icon ...... layouts, pause / resume, quit
   Win + Alt + P .................. pause / resume from the keyboard
 
-MOST-USED SHORTCUTS (all start with Win + Alt)
+DEFAULT SHORTCUTS (Krohnkite's, with Win in place of Meta)
 
-  J / K ............ focus next / previous window
-  Shift + J / K .... move window down / up the stack
-  Enter ............ make this window the master (big one)
-  H / L ............ shrink / grow the master area
-  I / D ............ more / fewer windows in the master area
-  F ................ float this window (leave it where you put it)
-  \ ................ next layout          Shift + \ ... previous layout
-  T  M  C  S  Q  G . Tile, Monocle, Three Column, Spiral, Quarter, Floating
-  Shift + H / L .... send window to the previous / next monitor
-  Ctrl + H / L ..... focus the previous / next monitor
-  R ................ re-scan and retile
+  Win + arrows ............. focus the window in that direction
+  Win + Shift + arrows ..... move the window that way
+  Win + = / - .............. grow / shrink width
+  Win + Shift + = / - ...... grow / shrink height
+  Win + \ .................. next layout     Win + Shift + \ ... previous
+  Win + J .................. rotate the split around this window
+  Win + T .................. float / tile this window
 
-The full, printable list is under "Keyboard shortcuts..." in the tray menu.
+Change any of them in Settings > Shortcuts: click + and press the keys.
 
 MOUSE
   Drag a window onto another one to swap them.
   Drag it to another monitor to move it there.
-  Drag the inner edge of a window in the Tile layout to resize the split.
-  Maximize any window to take it out of the tiling until you restore it.
+  Maximise a window to lift it out of the tiling until you restore it.
 
-SETTINGS
-  Tray menu > Edit settings... opens %APPDATA%\Lattice\config.toml.
-  Change gaps, the master size, which layouts to cycle, shortcuts, and
-  which apps always float or are ignored, then choose Reload settings.
+MONITORS
+  Every monitor (and every virtual desktop) keeps its own layout.
+  Directional shortcuts carry on to the next screen.
 
 SCRIPTING
   lattice.exe --do <action>   runs one action in the running copy, e.g.
-  lattice.exe --do next_layout   (action names are in config.toml)
+  lattice.exe --do next_layout
 
 GOOD TO KNOW
   Windows running as administrator can't be moved by Lattice unless

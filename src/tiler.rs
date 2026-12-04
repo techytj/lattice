@@ -21,6 +21,9 @@ pub struct Managed {
     pub zoomed: bool,
     /// Bumped each time the window gets focus (newest = highest).
     pub focus: u64,
+    /// When Lattice took it on; apps that maximize themselves right after opening
+    /// (browsers restoring their last state) get un-maximized so they tile.
+    pub added: std::time::Instant,
 }
 
 #[derive(Clone)]
@@ -180,14 +183,20 @@ impl Tiler {
             || Self::rule_hit(&c.float_exes, &exe, false)
             || Self::rule_hit(&c.float_titles, &title, true);
         self.clock += 1;
+        // A window that opens maximized (Brave, Chrome, Explorer remember it) would sit
+        // on top of everything and be skipped by tiling. Krohnkite tiles these, so do we.
+        if !floating && win::maximized(h) {
+            win::restore(h);
+        }
         let w = Managed {
             hwnd: h,
             mon: win::monitor_of_window(h),
             floating,
             tile: None,
             original: win::visual_rect(h),
-            zoomed: win::maximized(h),
+            zoomed: false,
             focus: self.clock,
+            added: std::time::Instant::now(),
         };
         match self.cfg.new_window_position.as_str() {
             "first" => self.wins.insert(0, w),
@@ -401,6 +410,11 @@ impl Tiler {
     pub fn location_changed(&mut self, h: HWND) -> bool {
         let Some(i) = self.index_of(h) else { return false };
         let z = win::maximized(h);
+        // Maximized by the app itself just after opening: undo it so it tiles.
+        if z && !self.wins[i].zoomed && !self.wins[i].floating && self.wins[i].added.elapsed().as_millis() < 2500 {
+            win::restore(h);
+            return true;
+        }
         if z != self.wins[i].zoomed {
             self.wins[i].zoomed = z;
             return true;

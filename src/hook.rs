@@ -119,6 +119,7 @@ unsafe extern "system" fn proc_(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 if is_down && s.recording {
                     s.recording = false;
                     s.swallowed.insert(k.vkCode);
+                    crate::win::send_mask_key();
                     let packed = ((current_mods() as usize) << 16) | k.vkCode as usize;
                     PostMessageW(s.target, WM_APP_RECORDED, packed, 0);
                     return true;
@@ -130,6 +131,10 @@ unsafe extern "system" fn proc_(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     }
                     let idx = s.actions.iter().position(|a| *a == action).unwrap_or(0);
                     s.swallowed.insert(k.vkCode);
+                    // Mask right now, while Win/Alt are still held. Doing it later from
+                    // the message loop can lose the race with the Win key-up when the
+                    // app is busy, and then Windows opens Start / Search.
+                    crate::win::send_mask_key();
                     PostMessageW(s.target, WM_APP_ACTION, idx, 0);
                     true
                 } else {
