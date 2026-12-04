@@ -7,6 +7,7 @@ use crate::dwindle::{Axis, Dwindle, Id};
 use crate::layout::{self, neighbor, Layout, Params, Rect};
 use crate::win::{self, Monitor};
 use crate::vd;
+use crate::winops;
 use std::collections::HashMap;
 use windows_sys::Win32::Foundation::HWND;
 
@@ -49,6 +50,8 @@ pub struct Tiler {
     desktop: String,
     /// Monitor picked by "focus monitor" when it has no windows to focus.
     mon_override: Option<String>,
+    /// Full-screen windows: where they were, their old style, and whether they were floating.
+    fullscreen: HashMap<Id, (Rect, isize, bool)>,
 }
 
 pub enum Feedback {
@@ -101,6 +104,7 @@ impl Tiler {
             enabled,
             wins: vec![],
             surfaces: HashMap::new(),
+            fullscreen: HashMap::new(),
             drag: None,
             clock: 1,
             desktop: String::new(),
@@ -489,6 +493,44 @@ impl Tiler {
         self.follow_mouse(h);
     }
 
+    /// Cover the whole monitor (taskbar included) with no frame; again to put it back.
+    fn toggle_fullscreen(&mut self, h: HWND) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        if !win::is_user_window(h) {
+            return;
+        }
+        let i = self.index_of(h);
+        if let Some((rect, style, was_floating)) = self.fullscreen.remove(&id(h)) {
+            unsafe {
+                SetWindowLongPtrW(h, GWL_STYLE, style);
+                SetWindowPos(h, std::ptr::null_mut(), 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            win::place(h, rect);
+            if let Some(i) = i {
+                self.wins[i].floating = was_floating;
+            }
+            self.retile();
+            return;
+        }
+        let Some(m) = win::monitors().into_iter().find(|m| m.key == win::monitor_of_window(h)) else { return };
+        if win::maximized(h) {
+            win::restore(h);
+        }
+        let rect = win::visual_rect(h);
+        let was_floating = i.map(|i| self.wins[i].floating).unwrap_or(true);
+        unsafe {
+            let style = GetWindowLongPtrW(h, GWL_STYLE);
+            self.fullscreen.insert(id(h), (rect, style, was_floating));
+            if let Some(i) = i {
+                self.wins[i].floating = true;
+            }
+            SetWindowLongPtrW(h, GWL_STYLE, style & !((WS_CAPTION | WS_THICKFRAME) as isize));
+            let b = m.bounds;
+            SetWindowPos(h, HWND_TOP, b.x, b.y, b.w, b.h, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        }
+        self.retile();
+    }
+
     pub fn set_layout(&mut self, mon: &str, l: Layout) -> Feedback {
         self.surface(mon).layout = l;
         self.retile();
@@ -754,6 +796,64 @@ impl Tiler {
                     }
                 }
             }
+            Action::CloseWindow => {
+                // Like Alt+F4 on the active window. Never the desktop or taskbar.
+                if win::is_user_window(fg) {
+                    win::close(fg);
+                }
+            }
+            Action::Minimize => winops::minimize(fg),
+            Action::ToggleMaximize => {
+                if self.fullscreen.contains_key(&id(fg)) {
+                    self.toggle_fullscreen(fg);
+                }
+                winops::toggle_maximize(fg);
+            }
+            Action::ToggleFullscreen => self.toggle_fullscreen(fg),
+            Action::RestoreWindow => {
+                if self.fullscreen.contains_key(&id(fg)) {
+                    self.toggle_fullscreen(fg);
+                } else if !fg.is_null() && win::maximized(fg) {
+                    win::restore(fg);
+                } else if !winops::restore_last_minimized() {
+                    return Feedback::Osd("Nothing to restore".into());
+                }
+            }
+            Action::KillWindow => {
+                return Feedback::Osd(match winops::kill(fg) {
+                    Ok(m) | Err(m) => m,
+                });
+            }
+            Action::WindowMenu => winops::window_menu(fg),
+            Action::MouseToFocus => {
+                if !fg.is_null() {
+                    let r = win::visual_rect(fg);
+                    win::set_cursor(r.cx(), r.cy());
+                }
+            }
+            Action::MouseToCenter => {
+                if let Some(m) = win::monitors().into_iter().find(|m| m.key == mon) {
+                    win::set_cursor(m.bounds.cx(), m.bounds.cy());
+                }
+            }
+            Action::MoveToMonitor(d) => {
+                if let Some(m) = self.monitor_in_dir(&mon, d) {
+                    match self.index_of(fg) {
+                        Some(c) => self.send_to_monitor(c, &m),
+                        None if !fg.is_null() && win::is_app_window(fg) => {
+                            let r = win::visual_rect(fg);
+                            let (w, hh) = (r.w.min(m.work.w), r.h.min(m.work.h));
+                            win::place(fg, Rect::new(m.work.x + (m.work.w - w) / 2, m.work.y + (m.work.h - hh) / 2, w, hh));
+                        }
+                        None => {}
+                    }
+                }
+            }
+            Action::CycleAppWindows(fwd) => winops::cycle_app_windows(fg, fwd),
+            Action::TaskView => winops::task_view(),
+            Action::GoToDesktop(n) => winops::go_to_desktop(n as usize),
+            Action::NextDesktop => winops::cycle_desktop(true),
+            Action::PrevDesktop => winops::cycle_desktop(false),
             Action::Retile => {
                 self.rescan();
                 self.retile();

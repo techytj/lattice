@@ -56,3 +56,20 @@ pub fn desktop_of(h: HWND) -> Option<String> {
         Some(format!("{:08x}-{:04x}-{:04x}-{}", g.data1, g.data2, g.data3, g.data4.iter().map(|b| format!("{b:02x}")).collect::<String>()))
     }
 }
+
+/// The desktop's GUID as raw bytes (same layout Explorer stores in the registry).
+pub fn desktop_guid(h: HWND) -> Option<[u8; 16]> {
+    let mgr = manager();
+    if mgr.is_null() || h.is_null() {
+        return None;
+    }
+    unsafe {
+        let vt = &**(mgr as *mut *const VTable);
+        let mut g: GUID = std::mem::zeroed();
+        if (vt.get_desktop_id)(mgr, h, &mut g) != 0 {
+            return None;
+        }
+        let b: [u8; 16] = std::mem::transmute(g);
+        if b == [0; 16] { None } else { Some(b) }
+    }
+}

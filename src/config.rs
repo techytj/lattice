@@ -32,6 +32,21 @@ pub enum Action {
     IncMasters,
     DecMasters,
     ToggleFloat,
+    CloseWindow,
+    Minimize,
+    ToggleMaximize,
+    ToggleFullscreen,
+    RestoreWindow,
+    KillWindow,
+    WindowMenu,
+    MouseToFocus,
+    MouseToCenter,
+    MoveToMonitor(Dir),
+    CycleAppWindows(bool),
+    TaskView,
+    GoToDesktop(u8),
+    NextDesktop,
+    PrevDesktop,
     FloatAll,
     NextLayout,
     PrevLayout,
@@ -61,14 +76,14 @@ macro_rules! a {
 }
 
 pub const ACTIONS: &[ActionInfo] = &[
-    a!("focus_left", Action::Focus(Dir::Left), "Focus left", "Focus", ["Win+Left"]),
-    a!("focus_right", Action::Focus(Dir::Right), "Focus right", "Focus", ["Win+Right"]),
-    a!("focus_up", Action::Focus(Dir::Up), "Focus up", "Focus", ["Win+Up"]),
-    a!("focus_down", Action::Focus(Dir::Down), "Focus down", "Focus", ["Win+Down"]),
+    a!("focus_left", Action::Focus(Dir::Left), "Focus left", "Focus", ["Win+Left", "Win+Alt+Left"]),
+    a!("focus_right", Action::Focus(Dir::Right), "Focus right", "Focus", ["Win+Right", "Win+Alt+Right"]),
+    a!("focus_up", Action::Focus(Dir::Up), "Focus up", "Focus", ["Win+Up", "Win+Alt+Up"]),
+    a!("focus_down", Action::Focus(Dir::Down), "Focus down", "Focus", ["Win+Down", "Win+Alt+Down"]),
     a!("focus_next", Action::FocusNext, "Focus next", "Focus", []),
     a!("focus_prev", Action::FocusPrev, "Focus previous", "Focus", []),
-    a!("focus_prev_monitor", Action::FocusPrevMonitor, "Focus previous monitor", "Focus", []),
-    a!("focus_next_monitor", Action::FocusNextMonitor, "Focus next monitor", "Focus", []),
+    a!("focus_prev_monitor", Action::FocusPrevMonitor, "Focus previous monitor", "Focus", ["Ctrl+Alt+Shift+Tab"]),
+    a!("focus_next_monitor", Action::FocusNextMonitor, "Focus next monitor", "Focus", ["Ctrl+Alt+Tab"]),
     a!("move_left", Action::Move(Dir::Left), "Move left", "Move", ["Win+Shift+Left"]),
     a!("move_right", Action::Move(Dir::Right), "Move right", "Move", ["Win+Shift+Right"]),
     a!("move_up", Action::Move(Dir::Up), "Move up / previous", "Move", ["Win+Shift+Up"]),
@@ -78,6 +93,10 @@ pub const ACTIONS: &[ActionInfo] = &[
     a!("set_master", Action::SetMaster, "Make master", "Move", []),
     a!("move_to_prev_monitor", Action::MoveToPrevMonitor, "Send to previous monitor", "Move", []),
     a!("move_to_next_monitor", Action::MoveToNextMonitor, "Send to next monitor", "Move", []),
+    a!("monitor_left", Action::MoveToMonitor(Dir::Left), "Send to monitor on the left", "Move", ["Win+Ctrl+Shift+Left"]),
+    a!("monitor_right", Action::MoveToMonitor(Dir::Right), "Send to monitor on the right", "Move", ["Win+Ctrl+Shift+Right"]),
+    a!("monitor_up", Action::MoveToMonitor(Dir::Up), "Send to monitor above", "Move", ["Win+Ctrl+Shift+Up"]),
+    a!("monitor_down", Action::MoveToMonitor(Dir::Down), "Send to monitor below", "Move", ["Win+Ctrl+Shift+Down"]),
     a!("grow_width", Action::GrowWidth, "Grow width", "Resize", ["Win+Equals"]),
     a!("shrink_width", Action::ShrinkWidth, "Shrink width", "Resize", ["Win+Minus"]),
     a!("grow_height", Action::GrowHeight, "Grow height", "Resize", ["Win+Shift+Equals"]),
@@ -100,6 +119,30 @@ pub const ACTIONS: &[ActionInfo] = &[
     a!("layout_stair", Action::SetLayout(Layout::Stair), "Stair", "Layout", []),
     a!("layout_quarter", Action::SetLayout(Layout::Quarter), "Quarter", "Layout", []),
     a!("layout_floating", Action::SetLayout(Layout::Floating), "Floating", "Layout", []),
+    a!("close_window", Action::CloseWindow, "Close window", "Window", ["Win+W", "Win+Q"]),
+    a!("minimize", Action::Minimize, "Minimise", "Window", ["Win+M"]),
+    a!("maximize", Action::ToggleMaximize, "Maximise / restore", "Window", ["Win+Alt+F"]),
+    a!("fullscreen", Action::ToggleFullscreen, "Full screen", "Window", ["Win+F"]),
+    a!("restore", Action::RestoreWindow, "Restore (un-maximise, or bring back last minimised)", "Window", ["Win+Backspace"]),
+    a!("kill_window", Action::KillWindow, "Force-quit app (end task)", "Window", ["Win+Ctrl+Esc"]),
+    a!("window_menu", Action::WindowMenu, "Window menu", "Window", ["Alt+F3"]),
+    a!("app_next", Action::CycleAppWindows(true), "Next window of this app", "Window", ["Alt+Backtick", "Win+Backtick"]),
+    a!("app_prev", Action::CycleAppWindows(false), "Previous window of this app", "Window", ["Alt+Shift+Backtick", "Win+Shift+Backtick"]),
+    a!("mouse_to_focus", Action::MouseToFocus, "Pointer to focused window", "Window", ["Win+F5"]),
+    a!("mouse_to_center", Action::MouseToCenter, "Pointer to centre of screen", "Window", ["Win+F6"]),
+    a!("overview", Action::TaskView, "Overview (Task View)", "Desktops", ["Win+G", "Win+F9", "Win+F10"]),
+    a!("next_desktop", Action::NextDesktop, "Next desktop", "Desktops", ["Win+Tab"]),
+    a!("prev_desktop", Action::PrevDesktop, "Previous desktop", "Desktops", ["Win+Shift+Tab"]),
+    a!("desktop_1", Action::GoToDesktop(1), "Go to desktop 1", "Desktops", ["Win+1"]),
+    a!("desktop_2", Action::GoToDesktop(2), "Go to desktop 2", "Desktops", ["Win+2"]),
+    a!("desktop_3", Action::GoToDesktop(3), "Go to desktop 3", "Desktops", ["Win+3"]),
+    a!("desktop_4", Action::GoToDesktop(4), "Go to desktop 4", "Desktops", ["Win+4"]),
+    a!("desktop_5", Action::GoToDesktop(5), "Go to desktop 5", "Desktops", ["Win+5"]),
+    a!("desktop_6", Action::GoToDesktop(6), "Go to desktop 6", "Desktops", ["Win+6"]),
+    a!("desktop_7", Action::GoToDesktop(7), "Go to desktop 7", "Desktops", ["Win+7"]),
+    a!("desktop_8", Action::GoToDesktop(8), "Go to desktop 8", "Desktops", ["Win+8"]),
+    a!("desktop_9", Action::GoToDesktop(9), "Go to desktop 9", "Desktops", ["Win+9"]),
+    a!("desktop_10", Action::GoToDesktop(10), "Go to desktop 10", "Desktops", ["Win+0"]),
     a!("toggle_enabled", Action::ToggleEnabled, "Pause / resume Lattice", "Lattice", ["Win+Alt+P"]),
     a!("open_settings", Action::OpenSettings, "Open settings", "Lattice", []),
     a!("retile", Action::Retile, "Re-scan and retile", "Lattice", []),
@@ -549,6 +592,11 @@ mod tests {
         assert_eq!(m.get(&(MOD_WIN, 0x25)), Some(&Action::Focus(Dir::Left)));
         assert_eq!(m.get(&(MOD_WIN | MOD_SHIFT, 0xBB)), Some(&Action::GrowHeight));
         assert_eq!(m.get(&(MOD_WIN, 'J' as u32)), Some(&Action::RotatePart));
+        assert_eq!(m.get(&(MOD_WIN, 'W' as u32)), Some(&Action::CloseWindow));
+        assert_eq!(m.get(&(MOD_WIN | MOD_ALT, 0x27)), Some(&Action::Focus(Dir::Right)));
+        assert_eq!(m.get(&(MOD_CTRL | MOD_ALT, 0x09)), Some(&Action::FocusNextMonitor));
+        assert_eq!(m.get(&(MOD_ALT | MOD_SHIFT, 0xC0)), Some(&Action::CycleAppWindows(false)));
+        assert_eq!(m.get(&(MOD_WIN, '3' as u32)), Some(&Action::GoToDesktop(3)));
     }
     #[test]
     fn round_trip_toml() {

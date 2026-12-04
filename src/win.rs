@@ -145,6 +145,17 @@ pub fn is_app_window(h: HWND) -> bool {
     !SHELL_CLASSES.contains(&cls.as_str())
 }
 
+/// Looser than is_app_window: any visible top-level window that isn't part of the shell.
+/// Used for close / minimise / full screen, which must also work on frameless windows.
+pub fn is_user_window(h: HWND) -> bool {
+    unsafe {
+        if h.is_null() || IsWindowVisible(h) == 0 || GetAncestor(h, GA_ROOT) != h {
+            return false;
+        }
+    }
+    !SHELL_CLASSES.contains(&class_name(h).as_str())
+}
+
 pub fn window_rect(h: HWND) -> Rect {
     let mut r: RECT = unsafe { std::mem::zeroed() };
     unsafe { GetWindowRect(h, &mut r) };
@@ -193,6 +204,10 @@ pub fn place(h: HWND, target: Rect) {
             SetWindowPos(h, null_mut(), x, y, w, hgt, flags);
         }
     }
+}
+
+pub fn close(h: HWND) {
+    unsafe { PostMessageW(h, WM_CLOSE, 0, 0) };
 }
 
 pub fn restore(h: HWND) {

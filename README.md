@@ -27,6 +27,27 @@ It can start with Windows, and you can uninstall it from *Settings → Apps*.
 | `Win+T` | Float / tile this window |
 | `Win+Alt+P` | Pause / resume |
 
+KDE's window shortcuts come along too (your Plasma bindings, Meta → Win):
+
+| Keys | Does |
+|---|---|
+| `Win+W` / `Win+Q` | Close window |
+| `Win+M` / `Win+Backspace` | Minimise / restore (un-maximise, or bring back the last minimised) |
+| `Win+Alt+F` / `Win+F` | Maximise / full screen (covers the taskbar; press again to undo) |
+| `Win+Ctrl+Esc` | Force-quit the focused app |
+| `Alt+F3` | Window menu |
+| ``Alt+` `` / ``Alt+Shift+` `` | Next / previous window of the same app |
+| `Win+1` … `Win+0` | Go to desktop 1–10 (creates it if needed) |
+| `Win+Tab` / `Win+Shift+Tab` | Next / previous desktop |
+| `Win+G` | Overview (Task View) |
+| `Win+Alt` + arrows | Focus in that direction (same as Win+arrows) |
+| `Win+Ctrl+Shift` + arrows | Send window to the monitor that way |
+| `Ctrl+Alt+Tab` | Focus next monitor |
+| `Win+F5` / `Win+F6` | Pointer to focused window / screen centre |
+
+Windows has no way for another app to move a window to a different virtual desktop, so KDE's
+Win+Shift+1…9 isn't included. Win+D (show desktop) and Win+Ctrl+Left/Right already do the same as KDE.
+
 Every action can be bound in *Settings → Shortcuts*: click **+** and press the keys. Lattice can take over
 shortcuts Windows uses (like Win+arrows for Snap) and gives them back while paused. Windows won't let any app use
 Win+L or Ctrl+Alt+Del, so Krohnkite's Meta+L is on `Win+\` instead.

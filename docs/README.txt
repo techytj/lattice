@@ -18,6 +18,17 @@ DEFAULT SHORTCUTS (Krohnkite's, with Win in place of Meta)
   Win + J .................. rotate the split around this window
   Win + T .................. float / tile this window
 
+WINDOWS AND DESKTOPS (your KDE window shortcuts)
+
+  Win + W / Q .............. close window
+  Win + M / Backspace ...... minimise / restore
+  Win + Alt + F / Win + F .. maximise / full screen
+  Win + Ctrl + Esc ......... force-quit the app
+  Alt + ` .................. next window of the same app
+  Win + 1 ... 0 ............ go to desktop 1-10
+  Win + Tab ................ next desktop
+  Win + G .................. overview (Task View)
+
 Change any of them in Settings > Shortcuts: click + and press the keys.
 
 MOUSE

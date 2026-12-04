@@ -12,6 +12,7 @@ mod reg;
 mod settings;
 mod tiler;
 mod vd;
+mod winops;
 mod win;
 
 use config::Action;
