@@ -1,0 +1,319 @@
+//! Thin, safe-ish wrappers over the Win32 calls Lattice needs.
+
+use crate::layout::Rect;
+use std::ffi::c_void;
+use std::ptr::null_mut;
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Dwm::*;
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::Threading::*;
+use windows_sys::Win32::UI::HiDpi::*;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn from_wide(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+pub fn rect_from(r: &RECT) -> Rect {
+    Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
+}
+
+pub fn class_name(h: HWND) -> String {
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32) };
+    from_wide(&buf[..n.max(0) as usize])
+}
+
+pub fn title(h: HWND) -> String {
+    let mut buf = [0u16; 512];
+    let n = unsafe { GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32) };
+    from_wide(&buf[..n.max(0) as usize])
+}
+
+pub fn pid(h: HWND) -> u32 {
+    let mut p = 0u32;
+    unsafe { GetWindowThreadProcessId(h, &mut p) };
+    p
+}
+
+/// Lower-cased file name of the window's process, e.g. "notepad.exe".
+pub fn exe_name(h: HWND) -> String {
+    unsafe {
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid(h));
+        if proc.is_null() {
+            return String::new();
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(proc, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(proc);
+        if ok == 0 {
+            return String::new();
+        }
+        let full = from_wide(&buf[..len as usize]);
+        full.rsplit('\\').next().unwrap_or("").to_ascii_lowercase()
+    }
+}
+
+pub fn style(h: HWND) -> u32 {
+    unsafe { GetWindowLongW(h, GWL_STYLE) as u32 }
+}
+
+pub fn ex_style(h: HWND) -> u32 {
+    unsafe { GetWindowLongW(h, GWL_EXSTYLE) as u32 }
+}
+
+pub fn alive(h: HWND) -> bool {
+    unsafe { IsWindow(h) != 0 }
+}
+
+pub fn visible(h: HWND) -> bool {
+    unsafe { IsWindowVisible(h) != 0 }
+}
+
+pub fn minimized(h: HWND) -> bool {
+    unsafe { IsIconic(h) != 0 }
+}
+
+pub fn maximized(h: HWND) -> bool {
+    unsafe { IsZoomed(h) != 0 }
+}
+
+/// Cloaked windows are on another virtual desktop, or suspended UWP apps.
+pub fn cloaked(h: HWND) -> bool {
+    let mut v: u32 = 0;
+    let hr = unsafe {
+        DwmGetWindowAttribute(h, DWMWA_CLOAKED as _, &mut v as *mut u32 as *mut c_void, 4)
+    };
+    hr == 0 && v != 0
+}
+
+pub fn resizable(h: HWND) -> bool {
+    style(h) & WS_THICKFRAME != 0
+}
+
+/// Classes that are part of the shell and must never be touched.
+const SHELL_CLASSES: &[&str] = &[
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "Progman",
+    "WorkerW",
+    "Windows.UI.Core.CoreWindow",
+    "XamlExplorerHostIslandWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+    "Xaml_WindowedPopupClass",
+    "MultitaskingViewFrame",
+    "ForegroundStaging",
+    "NotifyIconOverflowWindow",
+    "TaskListThumbnailWnd",
+    "SysShadow",
+    "tooltips_class32",
+    "#32768",
+    "LatticeMain",
+    "LatticeOSD",
+];
+
+/// Is this an ordinary top-level app window that a tiler could manage?
+pub fn is_app_window(h: HWND) -> bool {
+    unsafe {
+        if h.is_null() || IsWindowVisible(h) == 0 {
+            return false;
+        }
+        if GetAncestor(h, GA_ROOT) != h || !GetWindow(h, GW_OWNER).is_null() {
+            return false;
+        }
+    }
+    let st = style(h);
+    let ex = ex_style(h);
+    if st & WS_CHILD != 0 || ex & WS_EX_TOOLWINDOW != 0 || ex & WS_EX_NOACTIVATE != 0 {
+        return false;
+    }
+    if st & WS_CAPTION != WS_CAPTION && st & WS_THICKFRAME == 0 {
+        return false;
+    }
+    if title(h).is_empty() {
+        return false;
+    }
+    let cls = class_name(h);
+    !SHELL_CLASSES.contains(&cls.as_str())
+}
+
+pub fn window_rect(h: HWND) -> Rect {
+    let mut r: RECT = unsafe { std::mem::zeroed() };
+    unsafe { GetWindowRect(h, &mut r) };
+    rect_from(&r)
+}
+
+/// The rectangle you actually see (no invisible resize borders).
+pub fn visual_rect(h: HWND) -> Rect {
+    let mut r: RECT = unsafe { std::mem::zeroed() };
+    let hr = unsafe {
+        DwmGetWindowAttribute(
+            h,
+            DWMWA_EXTENDED_FRAME_BOUNDS as _,
+            &mut r as *mut RECT as *mut c_void,
+            std::mem::size_of::<RECT>() as u32,
+        )
+    };
+    if hr == 0 { rect_from(&r) } else { window_rect(h) }
+}
+
+/// Place a window so its *visible* frame lands exactly on `target`.
+pub fn place(h: HWND, target: Rect) {
+    unsafe {
+        if IsZoomed(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        }
+    }
+    let wr = window_rect(h);
+    let vr = visual_rect(h);
+    // Invisible border thickness on each side (usually 7px left/right/bottom, 0 top).
+    let l = vr.x - wr.x;
+    let t = vr.y - wr.y;
+    let r = wr.right() - vr.right();
+    let b = wr.bottom() - vr.bottom();
+    let (x, y, w, hgt) = (target.x - l, target.y - t, target.w + l + r, target.h + t + b);
+    if wr == Rect::new(x, y, w, hgt) {
+        return;
+    }
+    let crosses_monitor = monitor_of_window(h) != monitor_of_point(target.x + target.w / 2, target.y + target.h / 2);
+    let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
+    unsafe {
+        SetWindowPos(h, null_mut(), x, y, w, hgt, flags);
+        // Moving between monitors with different scaling makes the app resize itself
+        // once it gets WM_DPICHANGED; a second pass pins it to the right size.
+        if crosses_monitor {
+            SetWindowPos(h, null_mut(), x, y, w, hgt, flags);
+        }
+    }
+}
+
+pub fn foreground() -> HWND {
+    unsafe { GetForegroundWindow() }
+}
+
+/// Bring a window to the front and give it keyboard focus, working around
+/// Windows' foreground-lock rules.
+pub fn focus(h: HWND) {
+    unsafe {
+        if IsIconic(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        }
+        let fg = GetForegroundWindow();
+        let fg_thread = GetWindowThreadProcessId(fg, null_mut());
+        let me = GetCurrentThreadId();
+        let attached = fg_thread != 0 && fg_thread != me && AttachThreadInput(me, fg_thread, 1) != 0;
+        // An empty mouse input makes us "the process that received the last input",
+        // which Windows requires before it lets SetForegroundWindow through.
+        let mut nudge: INPUT = std::mem::zeroed();
+        nudge.r#type = INPUT_MOUSE;
+        nudge.Anonymous.mi.dwExtraInfo = OUR_KEY_TAG;
+        SendInput(1, &nudge, std::mem::size_of::<INPUT>() as i32);
+        SetForegroundWindow(h);
+        BringWindowToTop(h);
+        if attached {
+            AttachThreadInput(me, fg_thread, 0);
+        }
+    }
+}
+
+pub fn cursor() -> (i32, i32) {
+    let mut p = POINT { x: 0, y: 0 };
+    unsafe { GetCursorPos(&mut p) };
+    (p.x, p.y)
+}
+
+pub fn set_cursor(x: i32, y: i32) {
+    unsafe { SetCursorPos(x, y) };
+}
+
+pub const OUR_KEY_TAG: usize = 0x4C41_5454; // "LATT"
+
+/// Tap an unassigned virtual key. After we swallow Win+Alt+<key>, this stops the
+/// lone Win release from opening Start and the lone Alt release from focusing menus.
+pub fn send_mask_key() {
+    unsafe {
+        let mut inputs: [INPUT; 2] = std::mem::zeroed();
+        for (i, inp) in inputs.iter_mut().enumerate() {
+            inp.r#type = INPUT_KEYBOARD;
+            inp.Anonymous.ki.wVk = 0xE8;
+            inp.Anonymous.ki.dwExtraInfo = OUR_KEY_TAG;
+            inp.Anonymous.ki.dwFlags = if i == 1 { KEYEVENTF_KEYUP } else { 0 };
+        }
+        SendInput(2, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+// ---------------------------------------------------------------- monitors
+
+#[derive(Clone, Debug)]
+pub struct Monitor {
+    pub key: String,
+    pub work: Rect,
+    pub scale: f32,
+}
+
+fn monitor_info(m: HMONITOR) -> Option<Monitor> {
+    unsafe {
+        let mut mi: MONITORINFOEXW = std::mem::zeroed();
+        mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(m, &mut mi as *mut MONITORINFOEXW as *mut MONITORINFO) == 0 {
+            return None;
+        }
+        let (mut dx, mut dy) = (96u32, 96u32);
+        GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        Some(Monitor {
+            key: from_wide(&mi.szDevice),
+            work: rect_from(&mi.monitorInfo.rcWork),
+            scale: dx as f32 / 96.0,
+        })
+    }
+}
+
+unsafe extern "system" fn enum_mon(m: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+    let v = &mut *(data as *mut Vec<Monitor>);
+    if let Some(mi) = monitor_info(m) {
+        v.push(mi);
+    }
+    1
+}
+
+/// All monitors, left to right (then top to bottom).
+pub fn monitors() -> Vec<Monitor> {
+    let mut v: Vec<Monitor> = vec![];
+    unsafe {
+        EnumDisplayMonitors(null_mut(), std::ptr::null(), Some(enum_mon), &mut v as *mut _ as LPARAM);
+    }
+    v.sort_by_key(|m| (m.work.x, m.work.y));
+    v
+}
+
+pub fn monitor_of_window(h: HWND) -> String {
+    unsafe { monitor_info(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)) }
+        .map(|m| m.key)
+        .unwrap_or_default()
+}
+
+pub fn monitor_of_point(x: i32, y: i32) -> String {
+    unsafe { monitor_info(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST)) }
+        .map(|m| m.key)
+        .unwrap_or_default()
+}
+
+unsafe extern "system" fn enum_win(h: HWND, data: LPARAM) -> BOOL {
+    (*(data as *mut Vec<HWND>)).push(h);
+    1
+}
+
+/// Top-level windows, topmost first.
+pub fn top_level_windows() -> Vec<HWND> {
+    let mut v: Vec<HWND> = vec![];
+    unsafe { EnumWindows(Some(enum_win), &mut v as *mut _ as LPARAM) };
+    v
+}

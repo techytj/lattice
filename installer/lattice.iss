@@ -1,0 +1,83 @@
+; Lattice installer (Inno Setup 6). Built by tools/vm-build.sh.
+; Per-user install: no admin prompt, lives in %LOCALAPPDATA%\Programs\Lattice.
+
+#define AppName "Lattice"
+#define AppVersion "0.1.0"
+#define AppExe "lattice.exe"
+
+[Setup]
+AppId={{6F1C2A8E-5B7D-4E39-9C1A-4C4154544943}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher=Lattice
+DefaultDirName={localappdata}\Programs\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+PrivilegesRequired=lowest
+OutputDir=..\dist
+OutputBaseFilename=Lattice-Setup-{#AppVersion}
+SetupIconFile=..\res\lattice.ico
+UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayName={#AppName}
+WizardStyle=modern
+WizardSizePercent=110
+Compression=lzma2/ultra
+SolidCompression=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+; A running copy is stopped by [Code] below.
+CloseApplications=no
+RestartApplications=no
+
+[Tasks]
+Name: "startup"; Description: "Start Lattice when I sign in to Windows"; GroupDescription: "Options:"
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Options:"; Flags: unchecked
+
+[Files]
+Source: "..\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Comment: "Automatic tiling for Windows"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Registry]
+; Same value the tray menu's "Start with Windows" toggles.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Lattice"; ValueData: """{app}\{#AppExe}"""; Tasks: startup; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Lattice"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Lattice"; Flags: uninsdeletekey
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "Start Lattice now"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; Settings in %APPDATA%\Lattice are kept so a reinstall remembers them.
+Type: files; Name: "{app}\*"
+
+[Code]
+// Stop a running copy before files are replaced or removed: ask it to quit,
+// then force it if it's still there. (Restart Manager can't see a tray-only app.)
+procedure StopLattice(Exe: String);
+var
+  Code: Integer;
+begin
+  if FileExists(Exe) then
+    Exec(Exe, '--quit', '', SW_HIDE, ewNoWait, Code);  // never wait: an old build may not know --quit
+  Sleep(800);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/im {#AppExe} /f', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopLattice(ExpandConstant('{app}\{#AppExe}'));
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopLattice(ExpandConstant('{app}\{#AppExe}'));
+  Result := True;
+end;
