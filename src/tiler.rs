@@ -167,11 +167,8 @@ impl Tiler {
         })
     }
 
-    /// Start managing `h` if it's an app window we haven't seen. Returns true if added.
-    pub fn consider(&mut self, h: HWND) -> bool {
-        if self.index_of(h).is_some() || !win::is_app_window(h) {
-            return false;
-        }
+    /// Your window rules for `h`: None if it's ignored, else whether it floats.
+    fn rules(&self, h: HWND) -> Option<bool> {
         let cls = win::class_name(h);
         let title = win::title(h);
         let exe = win::exe_name(h);
@@ -180,12 +177,55 @@ impl Tiler {
             || Self::rule_hit(&c.ignore_exes, &exe, false)
             || Self::rule_hit(&c.ignore_titles, &title, true)
         {
+            return None;
+        }
+        Some(
+            (c.float_dialogs && (!win::resizable(h) || cls == "#32770"))
+                || c.float_classes.iter().any(|x| x.trim() == cls)
+                || Self::rule_hit(&c.float_exes, &exe, false)
+                || Self::rule_hit(&c.float_titles, &title, true),
+        )
+    }
+
+    /// Where a window that has been created but not shown yet will be tiled once it
+    /// appears, so it can be moved there while still invisible. Nothing changes here;
+    /// the real tiling happens when it's shown. None if it wouldn't be tiled.
+    pub fn predict(&mut self, h: HWND) -> Option<Rect> {
+        if !self.enabled || self.index_of(h).is_some() || win::title(h).is_empty() || win::maximized(h) {
+            return None;
+        }
+        if self.rules(h)? {
+            return None; // floats
+        }
+        let mon = win::monitor_of_window(h);
+        let m = win::monitors().into_iter().find(|m| m.key == mon)?;
+        let mut ids: Vec<Id> = self.tiled_on(&mon).iter().map(|&i| id(self.wins[i].hwnd)).collect();
+        let new = id(h);
+        match self.cfg.new_window_position.as_str() {
+            "first" => ids.insert(0, new),
+            "second" => ids.insert(ids.len().min(1), new),
+            _ => ids.push(new),
+        }
+        let base = self.surface(&mon).layout;
+        if base == Layout::Floating {
+            return None;
+        }
+        let eff = self.cfg.layout_for_count(ids.len()).unwrap_or(base);
+        let (area, half) = self.area(&m, ids.len());
+        let stair = (self.cfg.stair_step as f32 * m.scale).round() as i32;
+        let mut rank: HashMap<Id, u64> = self.wins.iter().map(|w| (id(w.hwnd), w.focus)).collect();
+        rank.insert(new, self.clock + 1);
+        let mut s = self.surface(&mon).clone();
+        let cfg = self.cfg.clone();
+        compute(&mut s, eff, area, &ids, &rank, &cfg, stair).into_iter().find(|(i, _)| *i == new).map(|(_, r)| r.inset(half))
+    }
+
+    /// Start managing `h` if it's an app window we haven't seen. Returns true if added.
+    pub fn consider(&mut self, h: HWND) -> bool {
+        if self.index_of(h).is_some() || !win::is_app_window(h) {
             return false;
         }
-        let floating = (c.float_dialogs && (!win::resizable(h) || cls == "#32770"))
-            || c.float_classes.iter().any(|x| x.trim() == cls)
-            || Self::rule_hit(&c.float_exes, &exe, false)
-            || Self::rule_hit(&c.float_titles, &title, true);
+        let Some(floating) = self.rules(h) else { return false };
         self.clock += 1;
         // A window that opens maximized (Brave, Chrome, Explorer remember it) would sit
         // on top of everything and be skipped by tiling. Krohnkite tiles these, so do we.

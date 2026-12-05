@@ -137,6 +137,10 @@ struct Reveal {
 thread_local! {
     /// Windows hidden when they were created, waiting to be shown.
     static PREHIDDEN: RefCell<std::collections::HashMap<isize, std::time::Instant>> = RefCell::new(std::collections::HashMap::new());
+    /// Hidden new windows already moved to the tile they'll get: where the app put
+    /// them (to go back to if they aren't tiled after all), where we put them, and
+    /// how many times we've had to put them there.
+    static PREPLACED: RefCell<std::collections::HashMap<isize, (layout::Rect, layout::Rect, u8)>> = RefCell::new(std::collections::HashMap::new());
 }
 /// Mirrors whether tiling is on, for the window-event callback.
 static TILING_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -359,9 +363,14 @@ impl App {
     fn new_window(&mut self, h: HWND) {
         let Some(i) = self.t.index_of(h) else { return };
         let veiled = PREHIDDEN.with(|p| p.borrow_mut().remove(&(h as isize)).is_some());
+        let pre = PREPLACED.with(|p| p.borrow_mut().remove(&(h as isize)));
         if self.t.wins[i].floating || !self.t.enabled {
             if veiled {
                 veil::unhide(h);
+            }
+            if let Some((orig, _, _)) = pre {
+                self.t.wins[i].original = orig;
+                win::place(h, orig);
             }
             self.schedule_retile();
             return;
@@ -373,9 +382,23 @@ impl App {
             veil::hide(h);
         }
         let now = std::time::Instant::now();
-        self.revealing.push(Reveal { hwnd: h, since: now, born: now, alpha: 0 });
+        // Moved into place while hidden: it has already drawn itself at that size.
+        let since = if pre.is_some() { now.checked_sub(std::time::Duration::from_millis(REVEAL_MIN_MS as u64)).unwrap_or(now) } else { now };
+        self.revealing.push(Reveal { hwnd: h, since, born: now, alpha: 0 });
         unsafe { SetTimer(self.main, TIMER_REVEAL, 15, None) };
         self.t.retile();
+    }
+
+    /// A window was just created and hidden: move it to the tile it will get, so that
+    /// when the app shows it, it's already in place and can appear straight away.
+    fn preplace(&mut self, h: HWND) {
+        if win::visible(h) || !PREHIDDEN.with(|p| p.borrow().contains_key(&(h as isize))) {
+            return;
+        }
+        let Some(at) = self.t.predict(h) else { return };
+        let orig = win::visual_rect(h);
+        PREPLACED.with(|p| p.borrow_mut().insert(h as isize, (orig, at, 1)));
+        win::place(h, at);
     }
 
     /// Fade in windows that have reached their tile (or waited long enough).
@@ -409,8 +432,10 @@ impl App {
                     return true;
                 }
             }
-            r.alpha += 64;
+            r.alpha += 128;
             if r.alpha >= 255 {
+                // Fully opaque at once; dropping the layer can take the app a while.
+                veil::set_alpha(r.hwnd, 255);
                 veil::unhide(r.hwnd);
                 faded_in = true;
                 return false;
@@ -427,6 +452,7 @@ impl App {
             let gone: Vec<isize> = p.iter().filter(|(_, t)| t.elapsed().as_millis() > PREHIDE_MAX_MS).map(|(h, _)| *h).collect();
             for h in &gone {
                 p.remove(h);
+                PREPLACED.with(|q| q.borrow_mut().remove(h));
             }
             gone
         });
@@ -450,6 +476,29 @@ impl App {
     }
 
     fn on_event(&mut self, ev: u32, h: HWND) {
+        if ev == EV_CREATE {
+            self.preplace(h);
+            return;
+        }
+        if ev == EV_LOCATIONCHANGE && !win::visible(h) {
+            // The app placed its hidden window itself, over ours: put it back.
+            let again = PREPLACED.with(|p| match p.borrow_mut().get_mut(&(h as isize)) {
+                Some((_, at, tries)) if *tries < 4 => {
+                    let v = win::visual_rect(h);
+                    if (v.x - at.x).abs() > 3 || (v.y - at.y).abs() > 3 || (v.w - at.w).abs() > 3 || (v.h - at.h).abs() > 3 {
+                        *tries += 1;
+                        Some(*at)
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            });
+            if let Some(at) = again {
+                win::place(h, at);
+            }
+            return;
+        }
         let was_managed = self.t.index_of(h).is_some();
         self.on_event_inner(ev, h);
         if !was_managed && self.t.index_of(h).is_some() {
@@ -462,6 +511,15 @@ impl App {
             if PREHIDDEN.with(|p| p.borrow_mut().remove(&(h as isize)).is_some()) && ev == EV_SHOW {
                 veil::unhide(h);
             }
+            // We moved it ahead of time but it isn't one we tile: back where the app wanted it.
+            if let Some((orig, _, _)) = PREPLACED.with(|p| p.borrow_mut().remove(&(h as isize))) {
+                if ev == EV_SHOW {
+                    win::place(h, orig);
+                }
+            }
+        } else if ev == EV_LOCATIONCHANGE && self.revealing.iter().any(|r| r.hwnd == h) {
+            // Reached its tile? Show it now rather than on the next tick.
+            self.reveal_tick();
         }
         // Focus moved, or the framed window moved, resized, minimised or closed.
         if ev == EV_FOREGROUND || h == self.border.target || h == win::foreground() {
@@ -548,6 +606,8 @@ unsafe extern "system" fn on_win_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: 
             PREHIDDEN.with(|p| p.borrow_mut().insert(h as isize, std::time::Instant::now()));
             veil::hide(h);
             SetTimer(MAIN.load(Ordering::Relaxed), TIMER_REVEAL, 15, None);
+            // Move it to its tile while it's still hidden (on the loop, with the tiler).
+            PostMessageW(MAIN.load(Ordering::Relaxed), WM_APP_EVENT, ev as usize, h as isize);
         }
         return;
     }

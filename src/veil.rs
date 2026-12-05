@@ -109,6 +109,33 @@ pub fn candidate_at_create(h: HWND) -> bool {
     if st & WS_CAPTION != WS_CAPTION && st & WS_THICKFRAME == 0 {
         return false;
     }
+    // Apps create plenty of windows they never show (message and helper windows), many
+    // with a bare caption only. Real app windows have a system menu and can be resized,
+    // minimised or maximised. Hiding the others would only give a busy app more to do.
+    if st & WS_SYSMENU == 0 || st & (WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX) == 0 {
+        return false;
+    }
     let cls = crate::win::class_name(h);
-    cls != "#32770" && !crate::win::is_shell_class(&cls)
+    if cls == "#32770" || crate::win::is_shell_class(&cls) {
+        return false;
+    }
+    let lower = cls.to_ascii_lowercase();
+    !HELPER_WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// Window classes with these in their name are background helpers, never shown.
+const HELPER_WORDS: &[&str] = &[
+    "message", "notification", "hidden", "helper", "invisible", "adapter", "listener", "watcher", "observer", "moniker",
+    "broker", "service", "uiainvoke", "socket", "session",
+];
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn helper_words_spare_real_apps() {
+        for cls in ["CabinetWClass", "Notepad", "ApplicationFrameWindow", "Chrome_WidgetWin_1", "CASCADIA_HOSTING_WINDOW_CLASS", "MozillaWindowClass", "Qt5152QWindowIcon", "SunAwtFrame"] {
+            let l = cls.to_ascii_lowercase();
+            assert!(!super::HELPER_WORDS.iter().any(|w| l.contains(w)), "{cls}");
+        }
+    }
 }
