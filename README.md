@@ -44,6 +44,7 @@ KDE's window shortcuts come along too (your Plasma bindings, Meta → Win):
 | `Win+Ctrl+Shift` + arrows | Send window to the monitor that way |
 | `Ctrl+Alt+Tab` | Focus next monitor |
 | `Win+F5` / `Win+F6` | Pointer to focused window / screen centre |
+| `Win+Alt+Del` / `Win+Alt+Shift+Del` | Shut down / restart the PC (asks first; apps with unsaved work still prompt) |
 
 Windows has no way for another app to move a window to a different virtual desktop, so KDE's
 Win+Shift+1…9 isn't included. Win+D (show desktop) and Win+Ctrl+Left/Right already do the same as KDE.
@@ -66,7 +67,8 @@ Every monitor, and every virtual desktop, keeps its own layout.
 - **Tiling:** which layouts you cycle through and in what order, the default, previews for 1–6 windows,
   and an automatic layout for each window count (say, Monocle for one window and Columns for 2–3).
 - **Shortcuts:** record, add, remove or reset any shortcut, with clashes flagged.
-- **General:** gaps, pointer-follows-focus, where new windows go, start with Windows, run as administrator.
+- **General:** gaps, a coloured border around the active window (thickness, accent or custom colour),
+  pointer-follows-focus, where new windows go, start with Windows, run as administrator.
 - **Apps:** shortcuts that open apps, including your own (see below).
 - **Window rules:** apps that always float or are left alone. You can pick them from your open windows.
 - **Monitors:** how your screens are arranged, and the layout on each.

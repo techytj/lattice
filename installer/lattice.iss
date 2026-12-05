@@ -2,7 +2,7 @@
 ; Per-user install: no admin prompt, lives in %LOCALAPPDATA%\Programs\Lattice.
 
 #define AppName "Lattice"
-#define AppVersion "0.3.0"
+#define AppVersion "0.3.1"
 #define AppExe "lattice.exe"
 
 [Setup]

@@ -131,6 +131,23 @@ pub fn take_messages() -> Vec<String> {
     QUEUE.with(|q| std::mem::take(&mut *q.borrow_mut()))
 }
 
+pub const WM_APP_OUTBOX: u32 = WM_APP + 10;
+static OUTBOX: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Queue a message for the page from another thread; the main thread delivers it.
+pub fn send_from_thread(main: isize, json: String) {
+    OUTBOX.lock().unwrap().push(json);
+    unsafe { PostMessageW(main as HWND, WM_APP_OUTBOX, 0, 0) };
+}
+
+/// Deliver queued messages from other threads (main thread only).
+pub fn flush_outbox() {
+    let msgs = std::mem::take(&mut *OUTBOX.lock().unwrap());
+    for m in msgs {
+        send(&m);
+    }
+}
+
 /// Put messages that couldn't be handled yet back at the front of the queue.
 pub fn requeue(mut msgs: Vec<String>) {
     QUEUE.with(|q| {

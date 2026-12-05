@@ -248,13 +248,20 @@ impl Tiler {
 
     // ------------------------------------------------------------ arranging
 
-    fn tileable_now(w: &Managed) -> bool {
+    fn tileable_now(&self, w: &Managed) -> bool {
         !w.floating
             && win::alive(w.hwnd)
             && win::visible(w.hwnd)
             && !win::minimized(w.hwnd)
             && !win::maximized(w.hwnd)
-            && !win::cloaked(w.hwnd)
+            && (!win::cloaked(w.hwnd) || self.still_loading(w))
+    }
+
+    /// Store apps stay hidden by Windows while they load. One that's new and belongs
+    /// to the desktop you're on is placed now, so it appears in its tile rather than
+    /// at its own spot first. (Windows on other desktops are hidden too; those wait.)
+    fn still_loading(&self, w: &Managed) -> bool {
+        w.added.elapsed().as_millis() < 3000 && !self.desktop.is_empty() && vd::desktop_of(w.hwnd).as_deref() == Some(self.desktop.as_str())
     }
 
     fn focusable_now(w: &Managed) -> bool {
@@ -262,7 +269,7 @@ impl Tiler {
     }
 
     fn tiled_on(&self, mon: &str) -> Vec<usize> {
-        (0..self.wins.len()).filter(|&i| self.wins[i].mon == mon && Self::tileable_now(&self.wins[i])).collect()
+        (0..self.wins.len()).filter(|&i| self.wins[i].mon == mon && self.tileable_now(&self.wins[i])).collect()
     }
 
     fn focusable_on(&self, mon: &str) -> Vec<usize> {
@@ -544,7 +551,7 @@ impl Tiler {
         let wid = cur.map(|i| id(self.wins[i].hwnd));
         let eff = self.effective(&mon);
         match a {
-            Action::ToggleEnabled | Action::OpenSettings | Action::Launch(_) | Action::LaunchCustom(_) => {}
+            Action::ToggleEnabled | Action::OpenSettings | Action::Launch(_) | Action::LaunchCustom(_) | Action::Power(_) => {}
             Action::FocusNext | Action::FocusPrev => {
                 let order = self.surface(&mon).order.clone();
                 let mut list: Vec<usize> = order.iter().filter_map(|&x| self.wins.iter().position(|w| id(w.hwnd) == x)).filter(|&i| Self::focusable_now(&self.wins[i])).collect();

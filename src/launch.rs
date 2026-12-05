@@ -159,9 +159,34 @@ pub fn browse(owner: isize) -> Option<String> {
 
 /// Installed apps as Start's "All apps" lists them (desktop and Store apps), as
 /// (name, target) pairs. The target opens the app the same way Start does.
+#[cfg(test)]
 pub fn installed_apps() -> Vec<(String, String)> {
+    enumerate_apps().into_iter().map(|(n, p, _)| (n, p)).collect()
+}
+
+/// Send the installed-apps list to the Settings page, then their icons, from a
+/// background thread so Settings stays responsive while ~200 icons load.
+pub fn installed_apps_async(main: isize) {
+    std::thread::spawn(move || unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        let apps = enumerate_apps();
+        let list: Vec<serde_json::Value> = apps.iter().map(|(n, p, _)| serde_json::json!({ "name": n, "path": p })).collect();
+        crate::settings::send_from_thread(main, serde_json::json!({ "type": "installed", "list": list }).to_string());
+        for chunk in apps.chunks(24) {
+            let icons: serde_json::Map<String, serde_json::Value> = chunk
+                .iter()
+                .filter_map(|(_, p, item)| crate::icons::icon_data_url(item, 32).map(|u| (p.clone(), u.into())))
+                .collect();
+            crate::settings::send_from_thread(main, serde_json::json!({ "type": "icons", "icons": icons }).to_string());
+        }
+        drop(apps);
+        windows::Win32::System::Com::CoUninitialize();
+    });
+}
+
+fn enumerate_apps() -> Vec<(String, String, windows::Win32::UI::Shell::IShellItem)> {
     use windows::Win32::UI::Shell::*;
-    let mut out: Vec<(String, String)> = vec![];
+    let mut out = vec![];
     unsafe {
         let Ok(folder) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) else { return out };
         let Ok(items) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return out };
@@ -185,7 +210,7 @@ pub fn installed_apps() -> Vec<(String, String)> {
                 if lower.starts_with("uninstall") || lower.contains("readme") || id.starts_with("http") {
                     continue;
                 }
-                out.push((name, format!(r"shell:AppsFolder\{id}")));
+                out.push((name, format!(r"shell:AppsFolder\{id}"), item.clone()));
             }
             if got < batch.len() as u32 {
                 break;
@@ -195,6 +220,25 @@ pub fn installed_apps() -> Vec<(String, String)> {
     out.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
     out.dedup_by(|a, b| a.0.eq_ignore_ascii_case(&b.0) && a.1 == b.1);
     out
+}
+
+#[cfg(test)]
+pub fn first_icon() -> Option<String> {
+    enumerate_apps().iter().find_map(|(_, _, i)| crate::icons::icon_data_url(i, 32))
+}
+
+/// `LATTICE_ICON_SHEET=path cargo test icon_sheet -- --ignored` writes a page of icons to look at.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn icon_sheet() {
+    unsafe { windows_sys::Win32::System::Com::CoInitializeEx(std::ptr::null(), 2) };
+    let html: String = enumerate_apps()
+        .iter()
+        .take(40)
+        .filter_map(|(n, _, i)| crate::icons::icon_data_url(i, 32).map(|u| format!("<div><img src=\"{u}\" width=32 height=32> {n}</div>")))
+        .collect();
+    std::fs::write(std::env::var("LATTICE_ICON_SHEET").unwrap(), format!("<body style='background:#202020;color:#eee;font:13px Segoe UI;columns:3'>{html}</body>")).unwrap();
 }
 
 /// Expand %VARS% so paths like %LOCALAPPDATA%\Programs\… work.
@@ -240,6 +284,9 @@ mod tests {
             println!("{n}  ->  {p}");
         }
         println!("total: {}", apps.len());
+        let icon = super::first_icon().expect("an icon");
+        assert!(icon.starts_with("data:image/png;base64,iVBORw0KGgo"));
+        println!("icon bytes (base64): {}", icon.len());
     }
 
     #[test]

@@ -120,6 +120,10 @@ const SHELL_CLASSES: &[&str] = &[
     "LatticeSettings",
 ];
 
+pub fn is_shell_class(cls: &str) -> bool {
+    SHELL_CLASSES.contains(&cls)
+}
+
 /// Is this an ordinary top-level app window that a tiler could manage?
 pub fn is_app_window(h: HWND) -> bool {
     unsafe {
@@ -174,6 +178,31 @@ pub fn visual_rect(h: HWND) -> Rect {
         )
     };
     if hr == 0 { rect_from(&r) } else { window_rect(h) }
+}
+
+/// Display scale of the monitor a window is on (1.0 = 100%).
+pub fn scale_of(h: HWND) -> f32 {
+    let (mut dx, mut dy) = (96u32, 96u32);
+    unsafe {
+        let m = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+    }
+    dx.max(48) as f32 / 96.0
+}
+
+/// Does the window cover its whole monitor (a full-screen game or video)?
+pub fn fullscreen(h: HWND) -> bool {
+    unsafe {
+        let m = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(m, &mut mi) == 0 {
+            return false;
+        }
+        let r = window_rect(h);
+        let b = rect_from(&mi.rcMonitor);
+        r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h
+    }
 }
 
 /// Place a window so its *visible* frame lands exactly on `target`.
@@ -284,6 +313,94 @@ pub struct Monitor {
     pub bounds: Rect,
 }
 
+/// Brand for the three-letter maker code a monitor reports about itself (its EDID).
+fn monitor_brand(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "DEL" => "Dell",
+        "GSM" | "LGD" => "LG",
+        "SAM" | "SEC" | "SDC" => "Samsung",
+        "ACI" | "AUS" => "ASUS",
+        "ACR" => "Acer",
+        "BNQ" => "BenQ",
+        "AOC" => "AOC",
+        "HWP" | "HPN" | "HPQ" => "HP",
+        "LEN" => "Lenovo",
+        "MSI" => "MSI",
+        "VSC" => "ViewSonic",
+        "PHL" => "Philips",
+        "GBT" => "Gigabyte",
+        "SNY" => "Sony",
+        "NEC" => "NEC",
+        "EIZ" | "ENC" => "EIZO",
+        "IVM" => "iiyama",
+        "APP" => "Apple",
+        "MEI" => "Panasonic",
+        "TCL" => "TCL",
+        "HSD" => "HannStar",
+        "XMI" => "Xiaomi",
+        "HKC" => "HKC",
+        "KOS" => "KOORUI",
+        "INN" => "INNOCN",
+        "MZI" => "MSI",
+        "CMN" | "BOE" | "AUO" | "IVO" | "CSO" | "SHP" | "LGP" => return None, // laptop panel makers
+        _ => return None,
+    })
+}
+
+/// "LG 27GL850" for the monitor attached to GDI device `gdi` (e.g. \\.\DISPLAY1), from
+/// what the monitor reports about itself. "Built-in display" for a laptop screen.
+fn monitor_model(gdi: &str) -> Option<String> {
+    use windows_sys::Win32::Devices::Display::*;
+    unsafe {
+        let (mut np, mut nm) = (0u32, 0u32);
+        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm) != 0 {
+            return None;
+        }
+        let mut paths: Vec<DISPLAYCONFIG_PATH_INFO> = vec![std::mem::zeroed(); np as usize];
+        let mut modes: Vec<DISPLAYCONFIG_MODE_INFO> = vec![std::mem::zeroed(); nm as usize];
+        if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), null_mut()) != 0 {
+            return None;
+        }
+        for p in paths.iter().take(np as usize) {
+            let mut src: DISPLAYCONFIG_SOURCE_DEVICE_NAME = std::mem::zeroed();
+            src.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            src.header.size = std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
+            src.header.adapterId = p.sourceInfo.adapterId;
+            src.header.id = p.sourceInfo.id;
+            if DisplayConfigGetDeviceInfo(&mut src.header) != 0 || from_wide(&src.viewGdiDeviceName) != gdi {
+                continue;
+            }
+            let mut tgt: DISPLAYCONFIG_TARGET_DEVICE_NAME = std::mem::zeroed();
+            tgt.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+            tgt.header.size = std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32;
+            tgt.header.adapterId = p.targetInfo.adapterId;
+            tgt.header.id = p.targetInfo.id;
+            if DisplayConfigGetDeviceInfo(&mut tgt.header) != 0 {
+                return None;
+            }
+            let tech = tgt.outputTechnology;
+            if tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL
+                || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED
+                || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED
+            {
+                return Some("Built-in display".into());
+            }
+            // EDID maker code: three 5-bit letters, big-endian.
+            let id = tgt.edidManufactureId.swap_bytes();
+            let code: String = [(id >> 10) & 31, (id >> 5) & 31, id & 31].iter().map(|&c| (b'A' + c as u8 - 1) as char).collect();
+            let model = from_wide(&tgt.monitorFriendlyDeviceName).trim().to_string();
+            let brand = monitor_brand(&code);
+            return match (brand, model.is_empty()) {
+                (Some(b), true) => Some(format!("{b} monitor")),
+                (Some(b), false) if !model.to_lowercase().starts_with(&b.to_lowercase()) => Some(format!("{b} {model}")),
+                (_, false) => Some(model),
+                (None, true) => None,
+            };
+        }
+        None
+    }
+}
+
 fn monitor_info(m: HMONITOR) -> Option<Monitor> {
     unsafe {
         let mut mi: MONITORINFOEXW = std::mem::zeroed();
@@ -296,10 +413,10 @@ fn monitor_info(m: HMONITOR) -> Option<Monitor> {
         let key = from_wide(&mi.szDevice);
         let mut dd: DISPLAY_DEVICEW = std::mem::zeroed();
         dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
-        let name = if EnumDisplayDevicesW(mi.szDevice.as_ptr(), 0, &mut dd, 0) != 0 {
-            from_wide(&dd.DeviceString)
-        } else {
-            String::new()
+        let name = match monitor_model(&key) {
+            Some(n) => n,
+            None if EnumDisplayDevicesW(mi.szDevice.as_ptr(), 0, &mut dd, 0) != 0 => from_wide(&dd.DeviceString),
+            None => String::new(),
         };
         let name = if name.is_empty() || name.starts_with("Generic") {
             let n: String = key.chars().filter(|c| c.is_ascii_digit()).collect();
@@ -358,4 +475,15 @@ pub fn top_level_windows() -> Vec<HWND> {
     let mut v: Vec<HWND> = vec![];
     unsafe { EnumWindows(Some(enum_win), &mut v as *mut _ as LPARAM) };
     v
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn monitors_have_names() {
+        for m in super::monitors() {
+            println!("{} -> {} (primary: {})", m.key, m.name, m.primary);
+            assert!(!m.name.is_empty());
+        }
+    }
 }

@@ -2,17 +2,21 @@
 //! Lattice: Krohnkite-style automatic tiling for Windows.
 
 mod admin;
+mod border;
 mod columns;
 mod config;
 mod dwindle;
 mod hook;
+mod icons;
 mod ipc;
 mod launch;
 mod layout;
 mod osd;
+mod power;
 mod reg;
 mod settings;
 mod tiler;
+mod veil;
 mod vd;
 mod winops;
 mod win;
@@ -41,19 +45,40 @@ const WM_APP_TRAY: u32 = WM_APP + 3;
 const WM_APP_SHOW_SETTINGS: u32 = WM_APP + 4;
 /// Show the "choose an app" dialog; wparam is the page's request id.
 pub const WM_APP_BROWSE: u32 = WM_APP + 9;
+/// Shut down (wparam 0) or restart (1), asking first if set to.
+const WM_APP_POWER: u32 = WM_APP + 11;
 const TIMER_RETILE: usize = 1;
 const TIMER_RETRY: usize = 2;
+const TIMER_REVEAL: usize = 3;
 
 thread_local! {
     /// Messages that arrived while the app was busy (inside a dialog or a COM call).
     static RETRY: RefCell<Vec<(u32, WPARAM, LPARAM)>> = const { RefCell::new(Vec::new()) };
 }
 
+const WM_APP_LAUNCH: u32 = WM_APP + 12;
+const WM_APP_LAUNCH_FAILED: u32 = WM_APP + 13;
+static LAUNCH_ERRORS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub enum Launch {
+    Builtin(config::LaunchApp),
+    Custom(config::CustomApp),
+}
+
+thread_local! {
+    static LAUNCHES: RefCell<Vec<Launch>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn queue_launch(main: HWND, l: Launch) {
+    LAUNCHES.with(|q| q.borrow_mut().push(l));
+    unsafe { PostMessageW(main, WM_APP_LAUNCH, 0, 0) };
+}
+
 /// Handle `msg` again shortly. Re-posting it straight away would flood the queue
 /// while a modal dialog runs, starving its input and paint so it looks frozen.
 fn retry_later(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
     RETRY.with(|r| r.borrow_mut().push((msg, wp, lp)));
-    unsafe { SetTimer(h, TIMER_RETRY, 50, None) };
+    unsafe { SetTimer(h, TIMER_RETRY, 10, None) };
 }
 const COPYDATA_ACTION: usize = 0x4C41;
 
@@ -63,6 +88,7 @@ const EV_MOVESIZESTART: u32 = 0x000A;
 const EV_MOVESIZEEND: u32 = 0x000B;
 const EV_MINIMIZESTART: u32 = 0x0016;
 const EV_MINIMIZEEND: u32 = 0x0017;
+const EV_CREATE: u32 = 0x8000;
 const EV_DESTROY: u32 = 0x8001;
 const EV_SHOW: u32 = 0x8002;
 const EV_HIDE: u32 = 0x8003;
@@ -93,7 +119,36 @@ pub struct App {
     icon_on: HICON,
     icon_off: HICON,
     taskbar_created: u32,
+    /// New windows kept invisible until they reach their tile, then faded in.
+    revealing: Vec<Reveal>,
+    /// The frame around the focused window.
+    border: border::Border,
 }
+
+struct Reveal {
+    hwnd: HWND,
+    since: std::time::Instant,
+    /// When Lattice took it on; a window still cloaked after CLOAKED_MAX_MS is let go.
+    born: std::time::Instant,
+    /// 0 while waiting to arrive; then rising to 255 as it fades in.
+    alpha: u16,
+}
+
+thread_local! {
+    /// Windows hidden when they were created, waiting to be shown.
+    static PREHIDDEN: RefCell<std::collections::HashMap<isize, std::time::Instant>> = RefCell::new(std::collections::HashMap::new());
+}
+/// Mirrors whether tiling is on, for the window-event callback.
+static TILING_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// A window hidden at creation but not shown by then is given back.
+const PREHIDE_MAX_MS: u128 = 2500;
+
+/// How long a new window may stay invisible at most, whatever happens.
+const REVEAL_MAX_MS: u128 = 450;
+/// Give the app a moment to repaint at its new size before showing it.
+const REVEAL_MIN_MS: u128 = 45;
+/// How long a new window may stay cloaked (a Store app loading) before we stop waiting.
+const CLOAKED_MAX_MS: u128 = 3000;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -211,6 +266,10 @@ impl App {
 
     pub fn set_enabled(&mut self, on: bool) {
         self.t.enabled = on;
+        TILING_ON.store(on, Ordering::Relaxed);
+        if !on {
+            self.reveal_all();
+        }
         hook::set_enabled(on);
         reg::set_enabled(on);
         self.tray(NIM_MODIFY);
@@ -219,6 +278,7 @@ impl App {
             self.t.rescan();
             self.t.retile();
         }
+        self.update_border();
         if settings::is_open() {
             ipc::push_state(self);
         }
@@ -252,7 +312,30 @@ impl App {
             self.t.rescan();
         }
         self.t.retile();
+        self.update_border();
         bad
+    }
+
+    /// Frame the focused window if it's one Lattice looks after; otherwise hide the frame.
+    pub fn update_border(&mut self) {
+        let fg = win::foreground();
+        let show = self.t.cfg.border
+            && self.t.enabled
+            && self.t.index_of(fg).is_some()
+            && win::visible(fg)
+            && !win::minimized(fg)
+            && !win::maximized(fg)
+            && !win::cloaked(fg)
+            && !win::fullscreen(fg)
+            // Still invisible while it settles into its tile: framed once it fades in.
+            && !self.revealing.iter().any(|r| r.hwnd == fg)
+            && !PREHIDDEN.with(|p| p.borrow().contains_key(&(fg as isize)));
+        if show {
+            let (w, rgb) = (self.t.cfg.border_width, self.t.cfg.border_rgb());
+            self.border.show(fg, win::visual_rect(fg), win::scale_of(fg), w, rgb);
+        } else {
+            self.border.hide();
+        }
     }
 
     fn reload(&mut self) -> Option<String> {
@@ -271,7 +354,122 @@ impl App {
         if msgs.is_empty() { None } else { Some(msgs.join("\n\n")) }
     }
 
+    /// A window Lattice just took on: tile it now rather than on the retile timer, hidden
+    /// until it gets there, so it doesn't flash at the app's default spot first.
+    fn new_window(&mut self, h: HWND) {
+        let Some(i) = self.t.index_of(h) else { return };
+        let veiled = PREHIDDEN.with(|p| p.borrow_mut().remove(&(h as isize)).is_some());
+        if self.t.wins[i].floating || !self.t.enabled {
+            if veiled {
+                veil::unhide(h);
+            }
+            self.schedule_retile();
+            return;
+        }
+        // Hidden since it was created (usual), or hide it now. Store apps open cloaked
+        // and often move themselves back to their saved spot before uncloaking, so they
+        // are hidden too and only revealed once uncloaked and in their tile.
+        if !veiled {
+            veil::hide(h);
+        }
+        let now = std::time::Instant::now();
+        self.revealing.push(Reveal { hwnd: h, since: now, born: now, alpha: 0 });
+        unsafe { SetTimer(self.main, TIMER_REVEAL, 15, None) };
+        self.t.retile();
+    }
+
+    /// Fade in windows that have reached their tile (or waited long enough).
+    fn reveal_tick(&mut self) {
+        let t = &self.t;
+        let mut faded_in = false;
+        self.revealing.retain_mut(|r| {
+            if !win::alive(r.hwnd) {
+                return false;
+            }
+            if r.alpha == 0 && win::cloaked(r.hwnd) {
+                // Still loading (or on another desktop): the wait starts once it uncloaks.
+                if r.born.elapsed().as_millis() < CLOAKED_MAX_MS {
+                    r.since = std::time::Instant::now();
+                    return true;
+                }
+                veil::unhide(r.hwnd);
+                return false;
+            }
+            let ms = r.since.elapsed().as_millis();
+            if r.alpha == 0 {
+                // Position only: many apps have a minimum size bigger than a small tile.
+                let arrived = t
+                    .index_of(r.hwnd)
+                    .and_then(|i| t.wins[i].tile)
+                    .map_or(true, |tile| {
+                        let v = win::visual_rect(r.hwnd);
+                        (v.x - tile.x).abs() <= 3 && (v.y - tile.y).abs() <= 3
+                    });
+                if !(ms >= REVEAL_MIN_MS && arrived) && ms < REVEAL_MAX_MS {
+                    return true;
+                }
+            }
+            r.alpha += 64;
+            if r.alpha >= 255 {
+                veil::unhide(r.hwnd);
+                faded_in = true;
+                return false;
+            }
+            veil::set_alpha(r.hwnd, r.alpha as u8);
+            true
+        });
+        if faded_in {
+            self.update_border();
+        }
+        // Hidden at creation but never shown (or not one we tile): give them back.
+        let expired: Vec<isize> = PREHIDDEN.with(|p| {
+            let mut p = p.borrow_mut();
+            let gone: Vec<isize> = p.iter().filter(|(_, t)| t.elapsed().as_millis() > PREHIDE_MAX_MS).map(|(h, _)| *h).collect();
+            for h in &gone {
+                p.remove(h);
+            }
+            gone
+        });
+        for h in expired {
+            veil::unhide(h as HWND);
+        }
+        if self.revealing.is_empty() && PREHIDDEN.with(|p| p.borrow().is_empty()) {
+            unsafe { KillTimer(self.main, TIMER_REVEAL) };
+        }
+    }
+
+    /// Never leave a window invisible (quitting, pausing).
+    fn reveal_all(&mut self) {
+        for r in self.revealing.drain(..) {
+            veil::unhide(r.hwnd);
+        }
+        for (h, _) in PREHIDDEN.with(|p| std::mem::take(&mut *p.borrow_mut())) {
+            veil::unhide(h as HWND);
+        }
+        unsafe { KillTimer(self.main, TIMER_REVEAL) };
+    }
+
     fn on_event(&mut self, ev: u32, h: HWND) {
+        let was_managed = self.t.index_of(h).is_some();
+        self.on_event_inner(ev, h);
+        if !was_managed && self.t.index_of(h).is_some() {
+            self.new_window(h);
+        } else if ev == EV_UNCLOAKED && self.revealing.iter().any(|r| r.hwnd == h) {
+            // A Store app that just finished loading may have moved itself: place it now.
+            self.t.retile();
+        } else if ev == EV_SHOW || ev == EV_DESTROY {
+            // Shown but not one we tile (or closed): stop hiding it.
+            if PREHIDDEN.with(|p| p.borrow_mut().remove(&(h as isize)).is_some()) && ev == EV_SHOW {
+                veil::unhide(h);
+            }
+        }
+        // Focus moved, or the framed window moved, resized, minimised or closed.
+        if ev == EV_FOREGROUND || h == self.border.target || h == win::foreground() {
+            self.update_border();
+        }
+    }
+
+    fn on_event_inner(&mut self, ev: u32, h: HWND) {
         let t = &mut self.t;
         let managed = t.index_of(h).is_some();
         let retile = match ev {
@@ -314,16 +512,16 @@ impl App {
             Action::OpenSettings => {
                 unsafe { PostMessageW(self.main, WM_APP_SHOW_SETTINGS, 0, 0) };
             }
-            Action::Launch(l) => {
-                if let Err(e) = launch::launch(l) {
-                    self.osd(&e);
-                }
+            Action::Power(restart) => {
+                // The question box runs its own message loop, so show it from the main loop.
+                unsafe { PostMessageW(self.main, WM_APP_POWER, restart as usize, 0) };
             }
+            // Launching waits on Explorer, which would hold up the "new window" notice
+            // and let the window show at its default spot first; so do it from the loop.
+            Action::Launch(l) => queue_launch(self.main, Launch::Builtin(l)),
             Action::LaunchCustom(i) => {
                 if let Some(app) = self.t.cfg.apps.get(i as usize).cloned() {
-                    if let Err(e) = launch::launch_custom(&app) {
-                        self.osd(&e);
-                    }
+                    queue_launch(self.main, Launch::Custom(app));
                 }
             }
             _ => {
@@ -340,6 +538,17 @@ impl App {
 
 unsafe extern "system" fn on_win_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
     if obj != OBJID_WINDOW || child != 0 || h.is_null() {
+        return;
+    }
+    if ev == EV_CREATE {
+        // Hide likely app windows the moment they're created, long before they're shown,
+        // so the app has time to apply it. Shown and tiled: faded in once placed.
+        // Anything else is given back on show, or after PREHIDE_MAX_MS.
+        if TILING_ON.load(Ordering::Relaxed) && veil::candidate_at_create(h) {
+            PREHIDDEN.with(|p| p.borrow_mut().insert(h as isize, std::time::Instant::now()));
+            veil::hide(h);
+            SetTimer(MAIN.load(Ordering::Relaxed), TIMER_REVEAL, 15, None);
+        }
         return;
     }
     // Defer to the message loop so we never touch state re-entrantly.
@@ -495,6 +704,66 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             settings::send(&serde_json::json!({ "type": "browsed", "id": wp as u64, "path": path }).to_string());
             0
         }
+        WM_APP_LAUNCH => {
+            // On a worker thread: starting an app waits on Explorer, and this thread must
+            // stay free to hear about the new window the moment it appears.
+            let main = h as isize;
+            AllowSetForegroundWindow(u32::MAX); // the keypress's right to focus, passed on
+            for l in LAUNCHES.with(|q| std::mem::take(&mut *q.borrow_mut())) {
+                std::thread::spawn(move || unsafe {
+                    CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+                    let r = match &l {
+                        Launch::Builtin(b) => launch::launch(*b),
+                        Launch::Custom(c) => launch::launch_custom(c),
+                    };
+                    if let Err(e) = r {
+                        LAUNCH_ERRORS.lock().unwrap().push(e);
+                        PostMessageW(main as HWND, WM_APP_LAUNCH_FAILED, 0, 0);
+                    }
+                    windows_sys::Win32::System::Com::CoUninitialize();
+                });
+            }
+            0
+        }
+        WM_APP_LAUNCH_FAILED => {
+            for e in std::mem::take(&mut *LAUNCH_ERRORS.lock().unwrap()) {
+                with_app(|a| a.osd(&e));
+                if settings::is_open() {
+                    settings::send(&serde_json::json!({ "type": "tested", "error": e }).to_string());
+                }
+            }
+            0
+        }
+        WM_APP_POWER => {
+            static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if ASKING.swap(true, Ordering::Relaxed) {
+                return 0; // already asking
+            }
+            let restart = wp != 0;
+            let ask = with_app(|a| a.t.cfg.confirm_power).unwrap_or(true);
+            let go = !ask || {
+                let (what, verb) = if restart { ("Restart", "restart") } else { ("Shut down", "shut down") };
+                let text = wide(&format!("{what} your PC now?\n\nApps with unsaved work will ask you to save first.\n\n(You pressed Lattice's {verb} shortcut. You can change it or turn this question off in Settings.)"));
+                let title = wide("Lattice");
+                // No is the default, so a stray Enter doesn't switch the PC off.
+                MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
+            };
+            ASKING.store(false, Ordering::Relaxed);
+            if go {
+                if let Err(e) = power::power(restart) {
+                    message_box(&e, true);
+                }
+            }
+            0
+        }
+        settings::WM_APP_OUTBOX => {
+            settings::flush_outbox();
+            0
+        }
+        WM_TIMER if wp == TIMER_REVEAL => {
+            with_app(|a| a.reveal_tick()); // busy: the next tick tries again
+            0
+        }
         WM_TIMER if wp == TIMER_RETRY => {
             KillTimer(h, TIMER_RETRY);
             for (m, w, l) in RETRY.with(|r| std::mem::take(&mut *r.borrow_mut())) {
@@ -556,6 +825,8 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             if wp as u32 == SPI_SETWORKAREA {
                 with_app(|a| a.schedule_retile());
             }
+            // The accent colour may have changed.
+            with_app(|a| a.update_border());
             0
         }
         WM_QUERYENDSESSION => 1,
@@ -713,6 +984,8 @@ fn main() {
         let (cfg, cfg_err) = config::load();
         let (binds, bad_keys) = cfg.bindings();
         let enabled = reg::enabled();
+        TILING_ON.store(enabled, Ordering::Relaxed);
+        veil::start();
         hook::set_bindings(binds);
         hook::set_enabled(enabled);
 
@@ -724,6 +997,8 @@ fn main() {
             icon_on: load_small(1),
             icon_off: load_small(2),
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
+            revealing: vec![],
+            border: border::Border::new(),
         };
         if admin::is_elevated() {
             // Windows drops messages from normal processes to elevated ones unless they're
@@ -734,6 +1009,7 @@ fn main() {
         }
         app.t.rescan();
         app.t.retile();
+        app.update_border();
         app.tray(NIM_ADD);
         APP.with(|a| *a.borrow_mut() = Some(app));
 
@@ -743,7 +1019,7 @@ fn main() {
         let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
         let hooks = [
             SetWinEventHook(EV_FOREGROUND, EV_MINIMIZEEND, null_mut(), Some(on_win_event), 0, 0, flags),
-            SetWinEventHook(EV_DESTROY, EV_UNCLOAKED, null_mut(), Some(on_win_event), 0, 0, flags),
+            SetWinEventHook(EV_CREATE, EV_UNCLOAKED, null_mut(), Some(on_win_event), 0, 0, flags),
         ];
 
         if let Some(e) = cfg_err {
@@ -767,7 +1043,8 @@ fn main() {
         }
         hook::uninstall();
         APP.with(|a| {
-            if let Some(app) = a.borrow_mut().take() {
+            if let Some(mut app) = a.borrow_mut().take() {
+                app.reveal_all();
                 app.tray(NIM_DELETE);
             }
         });

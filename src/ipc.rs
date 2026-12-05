@@ -159,13 +159,13 @@ pub fn handle(app: &mut App, raw: &str) -> Option<String> {
             None
         }
         "installed_apps" => {
-            let list: Vec<Value> = crate::launch::installed_apps().into_iter().map(|(name, path)| json!({ "name": name, "path": path })).collect();
-            Some(json!({ "type": "installed", "list": list }).to_string())
+            crate::launch::installed_apps_async(app.main as isize);
+            None
         }
         "test_app" => {
-            let app: config::CustomApp = serde_json::from_value(msg.get("app")?.clone()).ok()?;
-            let error = crate::launch::launch_custom(&app).err();
-            Some(json!({ "type": "tested", "error": error }).to_string())
+            let custom: config::CustomApp = serde_json::from_value(msg.get("app")?.clone()).ok()?;
+            crate::queue_launch(app.main, crate::Launch::Custom(custom));
+            None
         }
         "run_as_admin" => {
             let on = msg.get("on")?.as_bool()?;

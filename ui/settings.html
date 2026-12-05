@@ -88,6 +88,10 @@ h2 { font-size: 14px; font-weight: 600; margin: 30px 0 10px; }
 .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 3px; gap: 2px; }
 .seg button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .seg button.on { background: var(--card-hi); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.25); font-weight: 600; }
+.swatch { width: 34px; height: 30px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); cursor: pointer; }
+.swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.swatch::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.row.dim { opacity: .45; pointer-events: none; }
 
 /* slider */
 .slider { display: flex; align-items: center; gap: 12px; }
@@ -203,6 +207,7 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
 .appcard .fields .btns { display: flex; gap: 6px; }
 .appcard .krow { border-top: 1px solid var(--line); }
 .appcard .krow .lbl .reset, .appcard .krow .lbl .changed { display: none; }
+.appcard .krow .lbl .sub { display: block; color: var(--muted); font-size: 12.5px; margin-top: 1px; }
 .apps-add { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
 .picker-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 50; }
 .picker-bg.show { display: flex; }
@@ -211,7 +216,9 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
 .picker .hd b { flex: 1; font-size: 15px; font-weight: 600; }
 .picker .input { width: 100%; }
 .picker .list { overflow-y: auto; flex: 1; min-height: 120px; border: 1px solid var(--line); border-radius: 8px; }
-.picker .item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 9px 12px; border-radius: 0; }
+.picker .item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: none; padding: 6px 12px; border-radius: 0; min-height: 40px; }
+.app-ico { width: 24px; height: 24px; flex: none; border-radius: 4px; object-fit: contain; }
+span.app-ico { background: var(--line); }
 .picker .item + .item { border-top: 1px solid var(--line); }
 .picker .item:hover, .picker .item.sel { background: var(--accent-soft); }
 .addrule { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; }
@@ -224,7 +231,7 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
 .mon:hover { border-color: var(--tile-line); }
 .mon.sel { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .mon b { font: 600 26px "Segoe UI Variable Display", "Segoe UI", sans-serif; }
-.mon small { position: absolute; bottom: 6px; left: 0; right: 0; text-align: center; color: var(--muted); font-size: 11px; }
+.mon small { position: absolute; bottom: 6px; left: 6px; right: 6px; text-align: center; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .moncards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
 .moncard { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
 .moncard.sel { border-color: var(--tile-line); }
@@ -316,6 +323,7 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
         <div class="row"><div class="txt"><b>Separate layout for each virtual desktop</b><span>Each desktop remembers its own layout and splits on every monitor.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="layout_per_desktop"><i></i></label></div></div>
         <div class="row"><div class="txt"><b>New windows go</b><span>Where a newly opened window joins the arrangement.</span></div>
           <div class="ctl"><div class="seg" data-seg="new_window_position"><button data-v="first">First</button><button data-v="second">Second</button><button data-v="last">Last</button></div></div></div>
+        <div class="row"><div class="txt"><b>Ask before shutting down or restarting</b><span>The Shut down and Restart shortcuts check with you first, so a stray key press can't switch off the PC.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="confirm_power"><i></i></label></div></div>
         <div class="row"><div class="txt"><b>Float dialogs and fixed-size windows</b><span>Pop-ups and windows that can't be resized stay where they open.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="float_dialogs"><i></i></label></div></div>
       </div>
       <h2>Administrator</h2>
@@ -349,6 +357,13 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
         <div class="row" data-edge="each"><div class="txt"><b>Left</b></div><div class="ctl slider"><input type="range" min="0" max="60" data-num="gap_left"><span class="val" data-show="gap_left"></span></div></div>
         <div class="row" data-edge="each"><div class="txt"><b>Right</b></div><div class="ctl slider"><input type="range" min="0" max="60" data-num="gap_right"><span class="val" data-show="gap_right"></span></div></div>
         <div class="row"><div class="txt"><b>A single window fills the screen</b><span>No gaps when it's the only tiled window on a monitor.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="sole_window_no_gaps"><i></i></label></div></div>
+      </div>
+      <h2>Active window</h2>
+      <div class="card stack">
+        <div class="row"><div class="txt"><b>Border around the active window</b><span>A coloured frame shows which window has focus. It's hidden for maximised and full-screen windows.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="border"><i></i></label></div></div>
+        <div class="row" data-border><div class="txt"><b>Thickness</b></div><div class="ctl slider"><input type="range" min="1" max="12" data-num="border_width"><span class="val" data-show="border_width"></span></div></div>
+        <div class="row" data-border><div class="txt"><b>Colour</b><span>Accent follows the colour chosen in Windows Settings › Personalisation › Colours.</span></div>
+          <div class="ctl"><div class="seg" id="borderMode"><button data-v="accent">Accent</button><button data-v="custom">Custom</button></div><input type="color" id="borderColor" class="swatch" title="Choose a colour"></div></div>
       </div>
     </section>
 
@@ -494,6 +509,7 @@ window.lattice = {
       case "browsed": { const cb = browseWant.get(m.id); if (cb) { browseWant.delete(m.id); cb(m.path); } break; }
       case "tested": if (m.error) toast(m.error, true); break;
       case "installed": installed = m.list; if (pickerCb) renderPicker(); break;
+      case "icons": onIcons(m.icons); break;
       case "page": show(m.page); break;
     }
   }
@@ -559,6 +575,7 @@ function show(id) {
   if (id === "layouts") renderLayouts();
   if (id === "monitors") send({ cmd: "monitors" });
   if (id === "rules") send({ cmd: "windows" });
+  if (id === "apps") loadInstalled(); // for the icons on your apps' cards
 }
 
 // ---------------------------------------------------------------- general
@@ -580,6 +597,17 @@ function renderGeneral() {
   const same = C.gap_top === C.gap_bottom && C.gap_top === C.gap_left && C.gap_top === C.gap_right;
   setEdgeMode(edgeMode || (same ? "same" : "each"));
   $("#edgeAll").value = C.gap_top; $("#edgeAllV").textContent = C.gap_top + " px";
+  renderBorder();
+}
+
+let borderCustom = null; // last custom colour picked, kept while Accent is selected
+function renderBorder() {
+  const accent = C.border_color === "accent";
+  if (!accent) borderCustom = C.border_color;
+  $$("#borderMode button").forEach(b => b.classList.toggle("on", b.dataset.v === (accent ? "accent" : "custom")));
+  $("#borderColor").value = borderCustom || "#0078d4";
+  $("#borderColor").style.display = accent ? "none" : "";
+  $$("[data-border]").forEach(r => r.classList.toggle("dim", !C.border));
 }
 
 function renderAdmin() {
@@ -602,7 +630,12 @@ function wireGeneral() {
   $("#enabled").onchange = (e) => { S.enabled = e.target.checked; send({ cmd: "enabled", on: S.enabled }); renderGeneral(); };
   $("#autostart").onchange = (e) => send({ cmd: "autostart", on: e.target.checked });
   $("#runAsAdmin").onchange = (e) => send({ cmd: "run_as_admin", on: e.target.checked });
-  $$("[data-bind]").forEach(el => el.onchange = () => { C[el.dataset.bind] = el.checked; save(); });
+  $$("[data-bind]").forEach(el => el.onchange = () => { C[el.dataset.bind] = el.checked; save(); renderBorder(); });
+  $$("#borderMode button").forEach(b => b.onclick = () => {
+    C.border_color = b.dataset.v === "accent" ? "accent" : (borderCustom || "#0078d4");
+    save(); renderBorder();
+  });
+  $("#borderColor").oninput = (e) => { C.border_color = borderCustom = e.target.value; save(); };
   $$("[data-seg]").forEach(seg => $$("button", seg).forEach(b => b.onclick = () => {
     C[seg.dataset.seg] = b.dataset.v; save();
     $$("button", seg).forEach(x => x.classList.toggle("on", x === b));
@@ -760,7 +793,8 @@ function renderKeys() {
   if (!box.children.length) box.innerHTML = `<div class="empty">Nothing matches “${esc(q)}”.</div>`;
 }
 
-function keyRow(a) {
+// opts.inCard: the row sits inside an app's card, which already names the app.
+function keyRow(a, opts = {}) {
   const list = combosOf(a.name);
   const custom = !isApp(a.name) && C.keys[a.name] !== undefined;
   const row = document.createElement("div");
@@ -770,8 +804,15 @@ function keyRow(a) {
   const chips = list.map((c, i) => rec && recording.index === i ? "" :
     `<span class="combo" data-i="${i}" title="Click to change">${keycaps(c)}<button class="x" data-del="${i}" title="Remove">×</button></span>`).join("");
   const recUi = rec ? `<span class="recording"><i></i>Press a shortcut… <span style="font-weight:400;opacity:.8">Esc to cancel</span></span>` : "";
-  row.innerHTML = `<div class="lbl"><b>${esc(a.label)}</b><span class="changed" title="Changed from default"></span><button class="reset">Reset</button></div>
-    <div class="combos">${list.length || rec ? "" : '<span class="unset">Not set</span>'}${chips}${recUi}${!rec && list.length < 3 ? '<button class="add" title="Add a shortcut">+</button>' : ""}</div>`;
+  const emptyUi = list.length || rec ? "" : opts.inCard ? "" : '<span class="unset">Not set</span>';
+  const addUi = rec || list.length >= 3 ? ""
+    : opts.inCard && !list.length ? '<button class="btn primary add-big">Set shortcut</button>'
+    : `<button class="add" title="${list.length ? "Add another shortcut" : "Add a shortcut"}">+</button>`;
+  const lbl = opts.inCard
+    ? `<b>Keyboard shortcut</b><span class="sub">${list.length ? "Press it anywhere to open this app. Click it to change." : rec ? "Press the keys you want to use." : "Choose the keys that open this app."}</span>`
+    : `<b>${esc(a.label)}</b>`;
+  row.innerHTML = `<div class="lbl">${lbl}<span class="changed" title="Changed from default"></span><button class="reset">Reset</button></div>
+    <div class="combos">${emptyUi}${chips}${recUi}${addUi}</div>`;
   const m = rowMsg[a.name];
   if (m) {
     const div = document.createElement("div");
@@ -788,7 +829,7 @@ function keyRow(a) {
     }
     row.appendChild(div);
   }
-  const add = $(".add", row); if (add) add.onclick = () => startRecording(a.name, -1);
+  const add = $(".add, .add-big", row); if (add) add.onclick = () => startRecording(a.name, -1);
   $$(".combo", row).forEach(el => el.onclick = (e) => { if (!e.target.closest(".x")) startRecording(a.name, +el.dataset.i); });
   $$("[data-del]", row).forEach(b => b.onclick = (e) => {
     e.stopPropagation();
@@ -863,10 +904,10 @@ function renderApps() {
     const card = document.createElement("div");
     card.className = "card appcard"; card.dataset.i = i;
     card.innerHTML = `<div class="fields">
-        <input class="input" data-f="name" placeholder="Name, e.g. Spotify" value="${esc(app.name)}">
+        <div style="display:flex;gap:10px;align-items:center;min-width:0">${iconHtml(app.path)}<input class="input" data-f="name" placeholder="Name, e.g. Spotify" value="${esc(app.name)}"></div>
         <div class="btns"><button class="btn" data-act="test">Test</button><button class="btn" data-act="remove">Remove</button></div>
         <input class="input path" data-f="path" placeholder="Program, shortcut, file, folder or web address" value="${esc(app.path)}">
-        <div class="btns"><button class="btn primary" data-act="choose">Choose app…</button><button class="btn" data-act="browse">Browse…</button></div>
+        <div class="btns"><button class="btn${app.path.trim() ? "" : " primary"}" data-act="choose">${app.path.trim() ? "Change app…" : "Choose app…"}</button><button class="btn" data-act="browse">Browse…</button></div>
         <input class="input" data-f="args" placeholder="Arguments (optional)" value="${esc(app.args)}">
       </div>`;
     $$("[data-f]", card).forEach(el => el.oninput = () => {
@@ -892,7 +933,7 @@ function renderApps() {
       app.path = pick.path; app.args = ""; app.name = pick.name;
       save(); renderKeys();
     });
-    card.appendChild(keyRow({ name: "app:" + i, label: appLabel(app, i), group: "Your apps", defaults: [] }));
+    card.appendChild(keyRow({ name: "app:" + i, label: appLabel(app, i), group: "Your apps", defaults: [] }, { inCard: true }));
     box.appendChild(card);
   });
   if (keep) {
@@ -901,13 +942,21 @@ function renderApps() {
   }
 }
 
-// The installed-apps list, fetched once per Settings window.
+// The installed-apps list, fetched once per Settings window. Icons arrive afterwards.
 let installed = null, pickerCb = null, pickerSel = 0;
+const appIcons = {};
+const iconHtml = (path) => appIcons[path] ? `<img class="app-ico" src="${appIcons[path]}" alt="">` : `<span class="app-ico" data-path="${esc(path)}"></span>`;
+function onIcons(map) {
+  Object.assign(appIcons, map);
+  // Fill in icons already on screen without redrawing (keeps scroll, selection and typing).
+  $$("span.app-ico[data-path]").forEach(ph => { if (appIcons[ph.dataset.path]) ph.outerHTML = iconHtml(ph.dataset.path); });
+}
+function loadInstalled() { if (!installed && !loadInstalled.asked) { loadInstalled.asked = true; send({ cmd: "installed_apps" }); } }
 function openPicker(cb) {
   pickerCb = cb; pickerSel = 0;
   $("#pickerSearch").value = "";
   $("#pickerBg").classList.add("show");
-  if (!installed) { $("#pickerList").innerHTML = `<div class="empty" style="padding:12px">Loading your apps…</div>`; send({ cmd: "installed_apps" }); }
+  if (!installed) { $("#pickerList").innerHTML = `<div class="empty" style="padding:12px">Loading your apps…</div>`; loadInstalled(); }
   else renderPicker();
   setTimeout(() => $("#pickerSearch").focus(), 0);
 }
@@ -920,7 +969,7 @@ function renderPicker() {
   const list = pickerMatches();
   pickerSel = Math.max(0, Math.min(pickerSel, list.length - 1));
   const box = $("#pickerList");
-  box.innerHTML = list.length ? list.slice(0, 400).map((a, i) => `<button class="item${i === pickerSel ? " sel" : ""}" data-i="${i}">${esc(a.name)}</button>`).join("")
+  box.innerHTML = list.length ? list.slice(0, 400).map((a, i) => `<button class="item${i === pickerSel ? " sel" : ""}" data-i="${i}">${iconHtml(a.path)}<span>${esc(a.name)}</span></button>`).join("")
     : `<div class="empty" style="padding:12px">${installed && installed.length ? "No apps match." : "No apps found."}</div>`;
   $$(".item", box).forEach(b => b.onclick = () => choosePicked(list[+b.dataset.i]));
   const sel = $(".item.sel", box); if (sel) sel.scrollIntoView({ block: "nearest" });
@@ -1005,7 +1054,7 @@ function renderMonitors() {
   const ox = 20 + (W - (maxX - minX) * k) / 2, oy = 20 + (H - (maxY - minY) * k) / 2;
   map.innerHTML = mons.map(m => {
     const [x, y, w, h] = m.bounds;
-    return `<div class="mon ${m.key === selMon ? "sel" : ""}" data-key="${esc(m.key)}" style="left:${ox + (x - minX) * k + 3}px;top:${oy + (y - minY) * k + 3}px;width:${w * k - 6}px;height:${h * k - 6}px"><b>${m.index}</b><small>${esc(layoutName(m.layout))}</small></div>`;
+    return `<div class="mon ${m.key === selMon ? "sel" : ""}" data-key="${esc(m.key)}" style="left:${ox + (x - minX) * k + 3}px;top:${oy + (y - minY) * k + 3}px;width:${w * k - 6}px;height:${h * k - 6}px" title="${esc(m.name)} · ${esc(layoutName(m.layout))}"><b>${m.index}</b><small>${esc(m.name)}</small></div>`;
   }).join("");
   $$(".mon", map).forEach(el => el.onclick = () => { selMon = el.dataset.key; renderMonitors(); });
   $("#monHint").textContent = mons.length === 1 ? "One monitor connected. Add another and it gets its own layout automatically." : `${mons.length} monitors connected.`;

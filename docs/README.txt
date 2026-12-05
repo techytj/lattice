@@ -8,6 +8,10 @@ tiling script for KDE. It lives in the system tray.
   Right-click the tray icon ...... layouts, pause / resume, quit
   Win + Alt + P .................. pause / resume from the keyboard
 
+The window you're working in gets a coloured border (your Windows accent
+colour). Change its thickness and colour, or turn it off, in
+Settings > General > Active window.
+
 DEFAULT SHORTCUTS (Krohnkite's, with Win in place of Meta)
 
   Win + arrows ............. focus the window in that direction
@@ -28,6 +32,8 @@ WINDOWS AND DESKTOPS (your KDE window shortcuts)
   Win + 1 ... 0 ............ go to desktop 1-10
   Win + Tab ................ next desktop
   Win + G .................. overview (Task View)
+  Win + Alt + Del .......... shut down the PC (asks first)
+  Win + Alt + Shift + Del .. restart the PC (asks first)
 
 APPS
   Win + Shift + M .......... your email app

@@ -37,6 +37,8 @@ pub struct CustomApp {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
+    /// true = restart, false = shut down.
+    Power(bool),
     Launch(LaunchApp),
     /// Index into `Config::apps`.
     LaunchCustom(u16),
@@ -172,6 +174,8 @@ pub const ACTIONS: &[ActionInfo] = &[
     a!("launch_explorer", Action::Launch(LaunchApp::Explorer), "Open File Explorer", "Apps", ["Win+E"]),
     a!("launch_powershell", Action::Launch(LaunchApp::PowerShell), "Open PowerShell", "Apps", ["Win+Enter"]),
     a!("launch_cmd", Action::Launch(LaunchApp::Cmd), "Open Command Prompt", "Apps", ["Win+Alt+Enter"]),
+    a!("shutdown", Action::Power(false), "Shut down the PC", "Power", ["Win+Alt+Delete"]),
+    a!("restart", Action::Power(true), "Restart the PC", "Power", ["Win+Alt+Shift+Delete"]),
     a!("toggle_enabled", Action::ToggleEnabled, "Pause / resume Lattice", "Lattice", ["Win+Alt+P"]),
     a!("open_settings", Action::OpenSettings, "Open settings", "Lattice", []),
     a!("retile", Action::Retile, "Re-scan and retile", "Lattice", []),
@@ -235,6 +239,14 @@ pub struct Config {
     pub focus_crosses_monitors: bool,
     pub layout_per_desktop: bool,
     pub float_dialogs: bool,
+    /// Ask before the shut down / restart shortcuts act.
+    pub confirm_power: bool,
+    /// Draw a coloured frame around the focused window.
+    pub border: bool,
+    /// Its thickness in pixels at 100% scaling.
+    pub border_width: i32,
+    /// "accent" (the Windows accent colour) or "#rrggbb".
+    pub border_color: String,
     pub float_classes: Vec<String>,
     pub float_exes: Vec<String>,
     pub float_titles: Vec<String>,
@@ -268,6 +280,10 @@ impl Default for Config {
             focus_crosses_monitors: true,
             layout_per_desktop: true,
             float_dialogs: true,
+            confirm_power: true,
+            border: true,
+            border_width: 3,
+            border_color: "accent".into(),
             float_classes: vec!["OperationStatusWindow".into()],
             float_exes: vec![],
             float_titles: vec![],
@@ -356,6 +372,19 @@ impl Config {
         if !["off", "shortcuts", "always"].contains(&self.mouse_follows_focus.as_str()) {
             self.mouse_follows_focus = "shortcuts".into();
         }
+        self.border_width = self.border_width.clamp(1, 12);
+        if self.border_color != "accent" && self.border_rgb().is_none() {
+            self.border_color = "accent".into();
+        }
+    }
+    /// The border colour, or None for the Windows accent colour.
+    pub fn border_rgb(&self) -> Option<(u8, u8, u8)> {
+        let hex = self.border_color.strip_prefix('#')?;
+        if hex.len() != 6 {
+            return None;
+        }
+        let v = u32::from_str_radix(hex, 16).ok()?;
+        Some(((v >> 16) as u8, (v >> 8) as u8, v as u8))
     }
 }
 
@@ -499,7 +528,7 @@ pub fn check_combo(mods: u8, vk: u32) -> Result<(), String> {
         return Err("Windows keeps Win+L for locking the PC; no app can take it.".into());
     }
     if mods & MOD_CTRL != 0 && mods & MOD_ALT != 0 && vk == 0x2E {
-        return Err("Ctrl+Alt+Delete belongs to Windows security.".into());
+        return Err("Windows keeps Ctrl+Alt+Delete (with or without other keys) for its security screen; no app can take it.".into());
     }
     let f13_up = (0x7C..=0x87).contains(&vk);
     if mods & (MOD_WIN | MOD_CTRL | MOD_ALT) == 0 && !f13_up {
