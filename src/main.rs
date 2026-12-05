@@ -1,11 +1,13 @@
 #![windows_subsystem = "windows"]
 //! Lattice: Krohnkite-style automatic tiling for Windows.
 
+mod admin;
 mod columns;
 mod config;
 mod dwindle;
 mod hook;
 mod ipc;
+mod launch;
 mod layout;
 mod osd;
 mod reg;
@@ -37,7 +39,22 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const WM_APP_EVENT: u32 = WM_APP + 2;
 const WM_APP_TRAY: u32 = WM_APP + 3;
 const WM_APP_SHOW_SETTINGS: u32 = WM_APP + 4;
+/// Show the "choose an app" dialog; wparam is the page's request id.
+pub const WM_APP_BROWSE: u32 = WM_APP + 9;
 const TIMER_RETILE: usize = 1;
+const TIMER_RETRY: usize = 2;
+
+thread_local! {
+    /// Messages that arrived while the app was busy (inside a dialog or a COM call).
+    static RETRY: RefCell<Vec<(u32, WPARAM, LPARAM)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Handle `msg` again shortly. Re-posting it straight away would flood the queue
+/// while a modal dialog runs, starving its input and paint so it looks frozen.
+fn retry_later(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
+    RETRY.with(|r| r.borrow_mut().push((msg, wp, lp)));
+    unsafe { SetTimer(h, TIMER_RETRY, 50, None) };
+}
 const COPYDATA_ACTION: usize = 0x4C41;
 
 // Window events we care about (winuser.h values).
@@ -62,6 +79,7 @@ const CMD_SETTINGS: usize = 4;
 const CMD_RELOAD: usize = 5;
 const CMD_SHORTCUTS: usize = 6;
 const CMD_QUIT: usize = 7;
+const CMD_ADMIN: usize = 8;
 const CMD_LAYOUT0: usize = 100;
 
 static MAIN: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
@@ -94,6 +112,39 @@ fn message_box(text: &str, warn: bool) {
     let c = wide("Lattice");
     let flags = if warn { MB_ICONWARNING } else { MB_ICONINFORMATION };
     unsafe { MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), flags | MB_OK | MB_SETFOREGROUND) };
+}
+
+pub enum AdminChange {
+    /// An elevated copy is starting and this one is quitting.
+    Restarting,
+    /// Saved. Turning it off takes effect the next time Lattice starts.
+    Done,
+    /// The UAC prompt was declined, so nothing changed.
+    Declined,
+}
+
+/// Turn "Run as administrator" on or off. Turning it on from a normal process restarts
+/// Lattice elevated (one UAC prompt); `reopen_settings` brings Settings back afterwards.
+pub fn change_run_as_admin(main: HWND, on: bool, reopen_settings: bool) -> AdminChange {
+    reg::set_run_as_admin(on);
+    if on && !admin::is_elevated() {
+        let args: &[&str] = if reopen_settings { &["--restart", "--settings"] } else { &["--restart"] };
+        return match admin::relaunch_elevated(args) {
+            Ok(()) => {
+                unsafe { PostMessageW(main, WM_CLOSE, 0, 0) };
+                AdminChange::Restarting
+            }
+            Err(_) => {
+                reg::set_run_as_admin(false);
+                AdminChange::Declined
+            }
+        };
+    }
+    // Swap "Start with Windows" between the Run key and the elevated sign-in task.
+    if reg::autostart() {
+        reg::set_autostart(true);
+    }
+    AdminChange::Done
 }
 
 /// Open the Settings window (optionally on a given page), explaining if WebView2 is missing.
@@ -263,6 +314,18 @@ impl App {
             Action::OpenSettings => {
                 unsafe { PostMessageW(self.main, WM_APP_SHOW_SETTINGS, 0, 0) };
             }
+            Action::Launch(l) => {
+                if let Err(e) = launch::launch(l) {
+                    self.osd(&e);
+                }
+            }
+            Action::LaunchCustom(i) => {
+                if let Some(app) = self.t.cfg.apps.get(i as usize).cloned() {
+                    if let Err(e) = launch::launch_custom(&app) {
+                        self.osd(&e);
+                    }
+                }
+            }
             _ => {
                 if let Feedback::Osd(text) = self.t.act(a) {
                     self.osd(&text);
@@ -319,6 +382,7 @@ fn show_menu(main: HWND) {
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         item(m, CMD_SHORTCUTS, "Keyboard shortcuts…", false, false);
         item(m, CMD_AUTOSTART, "Start with Windows", autostart, false);
+        item(m, CMD_ADMIN, "Run as administrator", reg::run_as_admin(), false);
         item(m, CMD_RELOAD, "Reload settings file", false, false);
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         item(m, CMD_QUIT, &format!("Quit Lattice {VERSION}"), false, false);
@@ -349,6 +413,20 @@ fn run_command(main: HWND, cmd: usize) {
                 }
             });
         }
+        CMD_ADMIN => match change_run_as_admin(main, !reg::run_as_admin(), false) {
+            AdminChange::Restarting => {}
+            AdminChange::Declined => popup = Some("Lattice needs Windows' permission to run as administrator, so the setting wasn't changed.".into()),
+            AdminChange::Done => {
+                if !reg::run_as_admin() && admin::is_elevated() {
+                    popup = Some("Lattice will run normally from the next time it starts.".into());
+                }
+                with_app(|a| {
+                    if settings::is_open() {
+                        ipc::push_state(a)
+                    }
+                });
+            }
+        },
         CMD_SETTINGS => open_settings(main, None),
         CMD_SHORTCUTS => open_settings(main, Some("shortcuts")),
         CMD_RELOAD => {
@@ -381,7 +459,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         hook::WM_APP_ACTION => {
             if let Some(a) = hook::action_at(wp) {
                 if with_app(|app| app.on_action(a)).is_none() {
-                    PostMessageW(h, msg, wp, lp); // busy (e.g. a menu is open): retry
+                    retry_later(h, msg, wp, lp); // busy (e.g. a menu is open)
                 }
             }
             0
@@ -391,10 +469,36 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         settings::WM_APP_IPC => {
-            for m in settings::take_messages() {
-                if let Some(Some(page)) = with_app(|a| ipc::handle(a, &m)) {
-                    settings::send(&page);
+            let mut msgs = settings::take_messages().into_iter();
+            while let Some(m) = msgs.next() {
+                match with_app(|a| ipc::handle(a, &m)) {
+                    Some(Some(reply)) => settings::send(&reply),
+                    Some(None) => {}
+                    None => {
+                        // Busy: keep this one and the rest, in order, for later.
+                        settings::requeue(std::iter::once(m).chain(msgs).collect());
+                        retry_later(h, msg, wp, lp);
+                        break;
+                    }
                 }
+            }
+            0
+        }
+        WM_APP_BROWSE => {
+            // Outside with_app: the dialog runs its own message loop for as long as it's open.
+            static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if OPEN.swap(true, Ordering::Relaxed) {
+                return 0; // one picker at a time
+            }
+            let path = launch::browse(settings::hwnd() as isize);
+            OPEN.store(false, Ordering::Relaxed);
+            settings::send(&serde_json::json!({ "type": "browsed", "id": wp as u64, "path": path }).to_string());
+            0
+        }
+        WM_TIMER if wp == TIMER_RETRY => {
+            KillTimer(h, TIMER_RETRY);
+            for (m, w, l) in RETRY.with(|r| std::mem::take(&mut *r.borrow_mut())) {
+                PostMessageW(h, m, w, l);
             }
             0
         }
@@ -404,7 +508,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_APP_EVENT => {
             if with_app(|a| a.on_event(wp as u32, lp as HWND)).is_none() {
-                PostMessageW(h, msg, wp, lp);
+                retry_later(h, msg, wp, lp);
             }
             0
         }
@@ -510,6 +614,29 @@ fn send_action(name: &str) -> i32 {
     }
 }
 
+/// Take the single-instance mutex, or None if another copy holds it. With `wait`, keep
+/// trying for a few seconds while a quitting copy lets go.
+fn single_instance(wait: bool) -> Option<HANDLE> {
+    let name = wide("Lattice.SingleInstance");
+    for _ in 0..if wait { 60 } else { 1 } {
+        unsafe {
+            let m = CreateMutexW(null(), 1, name.as_ptr());
+            let err = GetLastError();
+            // An elevated copy's mutex can't be opened by a normal one: that's "exists" too.
+            if !m.is_null() && err != ERROR_ALREADY_EXISTS {
+                return Some(m);
+            }
+            if !m.is_null() {
+                CloseHandle(m);
+            }
+        }
+        if wait {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    None
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let arg = args.get(1).map(|s| s.as_str());
@@ -528,8 +655,9 @@ fn main() {
     }
     unsafe {
         // One instance per user session; launching again opens Settings in the running one.
-        CreateMutexW(null(), 1, wide("Lattice.SingleInstance").as_ptr());
-        if GetLastError() == ERROR_ALREADY_EXISTS {
+        // `--restart` is a copy taking over from one that's quitting, so it waits its turn.
+        let restart = args.iter().any(|a| a == "--restart");
+        let Some(mut mutex) = single_instance(restart) else {
             let other = FindWindowW(wide("LatticeMain").as_ptr(), null());
             if !other.is_null() {
                 // Let the running copy bring its window to the front.
@@ -537,6 +665,26 @@ fn main() {
                 PostMessageW(other, WM_APP_SHOW_SETTINGS, 0, 0);
             }
             return;
+        };
+
+        admin::refresh_task();
+        if reg::run_as_admin() && !admin::is_elevated() {
+            // Hand over to an elevated copy. If the UAC prompt is declined, carry on as we are.
+            CloseHandle(mutex);
+            let mut fwd: Vec<&str> = args.iter().skip(1).map(|s| s.as_str()).filter(|a| *a != "--restart").collect();
+            fwd.push("--restart");
+            if admin::relaunch_elevated(&fwd).is_ok() {
+                return;
+            }
+            match single_instance(true) {
+                Some(m) => mutex = m,
+                None => return,
+            }
+        }
+        let _mutex = mutex; // held for the life of the process
+        if reg::run_as_admin() && admin::is_elevated() && reg::autostart() && !admin::task_exists() {
+            // Started from the Run key (or just switched on): move to the sign-in task.
+            reg::set_autostart(true);
         }
 
         CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
@@ -577,6 +725,13 @@ fn main() {
             icon_off: load_small(2),
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
         };
+        if admin::is_elevated() {
+            // Windows drops messages from normal processes to elevated ones unless they're
+            // allowed: the tray icon's clicks, Explorer restarting, and our own command line.
+            for m in [WM_APP_TRAY, WM_APP_SHOW_SETTINGS, WM_COPYDATA, WM_CLOSE, WM_SETTINGCHANGE, app.taskbar_created] {
+                ChangeWindowMessageFilterEx(main, m, MSGFLT_ALLOW, null_mut());
+            }
+        }
         app.t.rescan();
         app.t.retile();
         app.tray(NIM_ADD);

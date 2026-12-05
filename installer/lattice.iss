@@ -2,7 +2,7 @@
 ; Per-user install: no admin prompt, lives in %LOCALAPPDATA%\Programs\Lattice.
 
 #define AppName "Lattice"
-#define AppVersion "0.2.0"
+#define AppVersion "0.3.0"
 #define AppExe "lattice.exe"
 
 [Setup]
@@ -78,7 +78,13 @@ begin
 end;
 
 function InitializeUninstall(): Boolean;
+var
+  Code: Integer;
 begin
   StopLattice(ExpandConstant('{app}\{#AppExe}'));
+  // "Run as administrator" + "Start with Windows" uses an elevated sign-in task,
+  // which only an administrator can delete: ask once, and only if it's there.
+  if Exec(ExpandConstant('{sys}\schtasks.exe'), '/Query /TN Lattice', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    ShellExec('runas', ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN Lattice /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := True;
 end;

@@ -99,6 +99,11 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     }
 }
 
+/// The Settings window, to own dialogs it opens.
+pub fn hwnd() -> HWND {
+    WIN.with(|w| w.borrow().as_ref().map_or(null_mut(), |s| s.hwnd))
+}
+
 pub fn is_open() -> bool {
     WIN.with(|w| w.borrow().is_some())
 }
@@ -124,6 +129,15 @@ pub fn send(json: &str) {
 
 pub fn take_messages() -> Vec<String> {
     QUEUE.with(|q| std::mem::take(&mut *q.borrow_mut()))
+}
+
+/// Put messages that couldn't be handled yet back at the front of the queue.
+pub fn requeue(mut msgs: Vec<String>) {
+    QUEUE.with(|q| {
+        let mut q = q.borrow_mut();
+        msgs.append(&mut q);
+        *q = msgs;
+    });
 }
 
 /// Page the window should switch to once it's ready (e.g. "shortcuts").

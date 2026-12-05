@@ -14,8 +14,32 @@ pub enum Dir {
     Down,
 }
 
+/// Apps the launch shortcuts open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LaunchApp {
+    Email,
+    Browser,
+    Explorer,
+    Cmd,
+    PowerShell,
+}
+
+/// An app shortcut you add yourself in Settings → Apps.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct CustomApp {
+    pub name: String,
+    /// An exe, shortcut (.lnk), script, folder, file or URL.
+    pub path: String,
+    pub args: String,
+    pub keys: Vec<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
+    Launch(LaunchApp),
+    /// Index into `Config::apps`.
+    LaunchCustom(u16),
     ToggleEnabled,
     OpenSettings,
     FocusNext,
@@ -143,6 +167,11 @@ pub const ACTIONS: &[ActionInfo] = &[
     a!("desktop_8", Action::GoToDesktop(8), "Go to desktop 8", "Desktops", ["Win+8"]),
     a!("desktop_9", Action::GoToDesktop(9), "Go to desktop 9", "Desktops", ["Win+9"]),
     a!("desktop_10", Action::GoToDesktop(10), "Go to desktop 10", "Desktops", ["Win+0"]),
+    a!("launch_email", Action::Launch(LaunchApp::Email), "Open email (your default mail app)", "Apps", ["Win+Shift+M"]),
+    a!("launch_browser", Action::Launch(LaunchApp::Browser), "Open web browser (your default browser)", "Apps", ["Win+Shift+B"]),
+    a!("launch_explorer", Action::Launch(LaunchApp::Explorer), "Open File Explorer", "Apps", ["Win+E"]),
+    a!("launch_powershell", Action::Launch(LaunchApp::PowerShell), "Open PowerShell", "Apps", ["Win+Enter"]),
+    a!("launch_cmd", Action::Launch(LaunchApp::Cmd), "Open Command Prompt", "Apps", ["Win+Alt+Enter"]),
     a!("toggle_enabled", Action::ToggleEnabled, "Pause / resume Lattice", "Lattice", ["Win+Alt+P"]),
     a!("open_settings", Action::OpenSettings, "Open settings", "Lattice", []),
     a!("retile", Action::Retile, "Re-scan and retile", "Lattice", []),
@@ -213,6 +242,8 @@ pub struct Config {
     pub ignore_exes: Vec<String>,
     pub ignore_titles: Vec<String>,
     pub keys: BTreeMap<String, Combos>,
+    /// Your own app shortcuts.
+    pub apps: Vec<CustomApp>,
 }
 
 impl Default for Config {
@@ -244,6 +275,7 @@ impl Default for Config {
             ignore_exes: vec![],
             ignore_titles: vec![],
             keys: BTreeMap::new(),
+            apps: vec![],
         }
     }
 }
@@ -286,6 +318,20 @@ impl Config {
                         }
                     }
                     None => errors.push(format!("{} = \"{combo}\": not understood", info.name)),
+                }
+            }
+        }
+        for (i, app) in self.apps.iter().enumerate().take(u16::MAX as usize) {
+            let label = if app.name.trim().is_empty() { "app" } else { app.name.trim() };
+            for combo in app.keys.iter().filter(|c| !c.trim().is_empty()) {
+                match parse_combo(combo) {
+                    Some(k) => match check_combo(k.0, k.1) {
+                        Err(e) => errors.push(format!("{label} = \"{combo}\": {e}")),
+                        Ok(()) => {
+                            map.insert(k, Action::LaunchCustom(i as u16));
+                        }
+                    },
+                    None => errors.push(format!("{label} = \"{combo}\": not understood")),
                 }
             }
         }

@@ -53,6 +53,8 @@ fn state_json(app: &mut App) -> Value {
         "monitors": monitors_json(app),
         "enabled": app.t.enabled,
         "autostart": reg::autostart(),
+        "runAsAdmin": reg::run_as_admin(),
+        "elevated": crate::admin::is_elevated(),
         "configPath": config::path().display().to_string(),
         "light": settings::light_theme(),
     })
@@ -149,6 +151,39 @@ pub fn handle(app: &mut App, raw: &str) -> Option<String> {
         "autostart" => {
             reg::set_autostart(msg.get("on")?.as_bool()?);
             Some(json!({ "type": "autostart", "on": reg::autostart() }).to_string())
+        }
+        "browse_app" => {
+            // The dialog is shown from the message loop, not while we hold the app.
+            let id = msg.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(app.main, crate::WM_APP_BROWSE, id, 0) };
+            None
+        }
+        "installed_apps" => {
+            let list: Vec<Value> = crate::launch::installed_apps().into_iter().map(|(name, path)| json!({ "name": name, "path": path })).collect();
+            Some(json!({ "type": "installed", "list": list }).to_string())
+        }
+        "test_app" => {
+            let app: config::CustomApp = serde_json::from_value(msg.get("app")?.clone()).ok()?;
+            let error = crate::launch::launch_custom(&app).err();
+            Some(json!({ "type": "tested", "error": error }).to_string())
+        }
+        "run_as_admin" => {
+            let on = msg.get("on")?.as_bool()?;
+            let error = match crate::change_run_as_admin(app.main, on, true) {
+                crate::AdminChange::Restarting => return None,
+                crate::AdminChange::Declined => Some("Windows didn't give permission, so Lattice is still running normally."),
+                crate::AdminChange::Done => None,
+            };
+            Some(
+                json!({
+                    "type": "admin",
+                    "on": reg::run_as_admin(),
+                    "elevated": crate::admin::is_elevated(),
+                    "autostart": reg::autostart(),
+                    "error": error,
+                })
+                .to_string(),
+            )
         }
         "monitor_layout" => {
             let key = msg.get("key")?.as_str()?.to_string();

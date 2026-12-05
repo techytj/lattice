@@ -63,6 +63,11 @@ h2 { font-size: 14px; font-weight: 600; margin: 30px 0 10px; }
 .row .txt { flex: 1; min-width: 0; }
 .row .txt b { font-weight: 500; display: block; }
 .row .txt > span { color: var(--muted); font-size: 12.5px; display: block; margin-top: 1px; }
+.admin-why { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 12px 16px 14px; font-size: 12.5px; color: var(--muted); }
+.admin-why b { color: var(--ink); font-weight: 500; font-size: 13px; }
+.admin-why ul { margin: 6px 0 0; padding-left: 18px; }
+.admin-why li { margin: 3px 0; line-height: 1.4; }
+@media (max-width: 640px) { .admin-why { grid-template-columns: 1fr; } }
 .row .ctl { flex: none; display: flex; align-items: center; gap: 10px; }
 
 .hero { display: flex; align-items: center; gap: 20px; padding: 22px 24px; background: linear-gradient(120deg, var(--accent-soft), transparent 60%), var(--card); }
@@ -191,6 +196,24 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
 .rule button { border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 6px; }
 .rule button:hover { color: var(--bad); background: var(--bad-soft); }
 .empty { color: var(--faint); font-size: 13px; padding: 8px 2px; }
+.appcard { margin-bottom: 12px; }
+.appcard .fields { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 16px 20px 12px; }
+.appcard .fields .input { width: 100%; min-width: 0; }
+.appcard .fields .path { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+.appcard .fields .btns { display: flex; gap: 6px; }
+.appcard .krow { border-top: 1px solid var(--line); }
+.appcard .krow .lbl .reset, .appcard .krow .lbl .changed { display: none; }
+.apps-add { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+.picker-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 50; }
+.picker-bg.show { display: flex; }
+.picker { width: min(520px, calc(100vw - 40px)); max-height: min(620px, calc(100vh - 60px)); display: flex; flex-direction: column; padding: 16px; gap: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+.picker .hd { display: flex; align-items: center; gap: 10px; }
+.picker .hd b { flex: 1; font-size: 15px; font-weight: 600; }
+.picker .input { width: 100%; }
+.picker .list { overflow-y: auto; flex: 1; min-height: 120px; border: 1px solid var(--line); border-radius: 8px; }
+.picker .item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 9px 12px; border-radius: 0; }
+.picker .item + .item { border-top: 1px solid var(--line); }
+.picker .item:hover, .picker .item.sel { background: var(--accent-soft); }
 .addrule { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; }
 .pick { margin-top: 10px; }
 .pick select { width: 100%; }
@@ -286,8 +309,7 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
       </div>
       <h2>Behaviour</h2>
       <div class="card stack">
-        <div class="row"><div class="txt"><b>Start with Windows</b><span>Launch Lattice when you sign in.</span></div><div class="ctl"><label class="tg"><input type="checkbox" id="autostart"><i></i></label></div></div>
-        <div class="row"><div class="txt"><b>Show layout changes on screen</b><span>A small badge names the layout when you switch.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="show_osd"><i></i></label></div></div>
+        <div class="row"><div class="txt"><b>Start with Windows</b><span>Launch Lattice when you sign in.</span></div><div class="ctl"><label class="tg"><input type="checkbox" id="autostart"><i></i></label></div></div>        <div class="row"><div class="txt"><b>Show layout changes on screen</b><span>A small badge names the layout when you switch.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="show_osd"><i></i></label></div></div>
         <div class="row"><div class="txt"><b>Pointer follows focus</b><span>Move the mouse to the centre of a window when it's focused.</span></div>
           <div class="ctl"><div class="seg" data-seg="mouse_follows_focus"><button data-v="off">Off</button><button data-v="shortcuts">With shortcuts</button><button data-v="always">Always</button></div></div></div>
         <div class="row"><div class="txt"><b>Focus and move across monitors</b><span>Directional shortcuts continue onto the next screen when there's nothing further that way.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="focus_crosses_monitors"><i></i></label></div></div>
@@ -295,6 +317,26 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
         <div class="row"><div class="txt"><b>New windows go</b><span>Where a newly opened window joins the arrangement.</span></div>
           <div class="ctl"><div class="seg" data-seg="new_window_position"><button data-v="first">First</button><button data-v="second">Second</button><button data-v="last">Last</button></div></div></div>
         <div class="row"><div class="txt"><b>Float dialogs and fixed-size windows</b><span>Pop-ups and windows that can't be resized stay where they open.</span></div><div class="ctl"><label class="tg"><input type="checkbox" data-bind="float_dialogs"><i></i></label></div></div>
+      </div>
+      <h2>Administrator</h2>
+      <div class="card stack">
+        <div class="row"><div class="txt"><b>Run as administrator</b><span id="adminSub"></span></div><div class="ctl"><label class="tg"><input type="checkbox" id="runAsAdmin"><i></i></label></div></div>
+        <div class="admin-why">
+          <div><b>With it on</b>
+            <ul>
+              <li>Task Manager, admin terminals, Registry Editor, installers and any app you open with “Run as administrator” are tiled like other windows.</li>
+              <li>Your shortcuts keep working while one of those apps is in front.</li>
+              <li>Windows asks for permission once when you turn it on. With Start with Windows on, Lattice starts at sign-in without asking.</li>
+            </ul>
+          </div>
+          <div><b>With it off</b>
+            <ul>
+              <li>Windows won't let Lattice move apps running as administrator, so they stay floating wherever they open.</li>
+              <li>Lattice's shortcuts do nothing while one of those apps has focus. Click another window to use them again.</li>
+              <li>Everything else works the same, and Lattice runs with only your normal rights.</li>
+            </ul>
+          </div>
+        </div>
       </div>
       <h2>Gaps</h2>
       <div class="card stack">
@@ -350,6 +392,22 @@ kbd { font: 600 12px/1 "Segoe UI", sans-serif; min-width: 26px; text-align: cent
       <div id="keyGroups"></div>
     </section>
 
+    <!-- Apps -->
+    <section class="page" data-page="apps">
+      <h1>App shortcuts</h1>
+      <p class="lede">Open your favourite apps from the keyboard. Click <b>+</b> and press the keys you want, or click a shortcut to change it. Apps always open with your normal rights, even when Lattice runs as administrator.</p>
+      <h2>Built in</h2>
+      <div class="card" id="builtinApps"></div>
+      <h2>Your apps</h2>
+      <div id="customApps"></div>
+      <div class="apps-add"><button class="btn primary" id="addApp">Add an app</button><span class="lede" style="margin:0;font-size:12.5px">Pick from your installed apps, or use Browse… for any program, script, file or folder.</span></div>
+      <div class="picker-bg" id="pickerBg"><div class="card picker">
+        <div class="hd"><b>Choose an app</b><button class="btn" id="pickerClose">Cancel</button></div>
+        <input class="input" id="pickerSearch" placeholder="Search installed apps">
+        <div class="list" id="pickerList"></div>
+      </div></div>
+    </section>
+
     <!-- Rules -->
     <section class="page" data-page="rules">
       <h1>Window rules</h1>
@@ -401,6 +459,7 @@ const PAGES = [
   ["general", "General", '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'],
   ["layouts", "Tiling", '<rect x="3" y="3" width="8" height="18" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>'],
   ["shortcuts", "Shortcuts", '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/>'],
+  ["apps", "Apps", '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>'],
   ["rules", "Window rules", '<path d="M3 5h18M6 12h12M10 19h4"/>'],
   ["monitors", "Monitors", '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'],
   ["about", "About", '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'],
@@ -426,7 +485,15 @@ window.lattice = {
       case "recorded": onRecorded(m); break;
       case "monitors": S.monitors = m.monitors; renderMonitors(); break;
       case "autostart": $("#autostart").checked = m.on; break;
+      case "admin":
+        S.runAsAdmin = m.on; S.elevated = m.elevated; S.autostart = m.autostart;
+        $("#autostart").checked = m.autostart; renderAdmin();
+        if (m.error) toast(m.error, true);
+        break;
       case "windows": fillPickers(m.list); break;
+      case "browsed": { const cb = browseWant.get(m.id); if (cb) { browseWant.delete(m.id); cb(m.path); } break; }
+      case "tested": if (m.error) toast(m.error, true); break;
+      case "installed": installed = m.list; if (pickerCb) renderPicker(); break;
       case "page": show(m.page); break;
     }
   }
@@ -505,6 +572,7 @@ function renderGeneral() {
     (tog ? ` Toggle with ${keycaps(tog)}.` : "");
   $("#navFoot").innerHTML = `<span class="status-dot ${on ? "" : "off"}"></span>${on ? "Tiling" : "Paused"} · ${S.monitors.length} monitor${S.monitors.length === 1 ? "" : "s"}`;
   $("#autostart").checked = S.autostart;
+  renderAdmin();
   $$("[data-bind]").forEach(el => el.checked = !!C[el.dataset.bind]);
   $$("[data-seg]").forEach(seg => $$("button", seg).forEach(b => b.classList.toggle("on", C[seg.dataset.seg] === b.dataset.v)));
   $$("[data-num]").forEach(el => el.value = C[el.dataset.num]);
@@ -512,6 +580,15 @@ function renderGeneral() {
   const same = C.gap_top === C.gap_bottom && C.gap_top === C.gap_left && C.gap_top === C.gap_right;
   setEdgeMode(edgeMode || (same ? "same" : "each"));
   $("#edgeAll").value = C.gap_top; $("#edgeAllV").textContent = C.gap_top + " px";
+}
+
+function renderAdmin() {
+  $("#runAsAdmin").checked = S.runAsAdmin;
+  $("#adminSub").textContent =
+    S.runAsAdmin && !S.elevated ? "Turned on, but Windows didn't give permission this time. Lattice will ask again when it next starts." :
+    !S.runAsAdmin && S.elevated ? "Lattice runs normally from the next time it starts." :
+    S.runAsAdmin ? "On. Lattice can tile every window, including apps running as administrator." :
+    "Off. Apps running as administrator, like Task Manager, aren't tiled.";
 }
 
 let edgeMode = null;
@@ -524,6 +601,7 @@ function setEdgeMode(m) {
 function wireGeneral() {
   $("#enabled").onchange = (e) => { S.enabled = e.target.checked; send({ cmd: "enabled", on: S.enabled }); renderGeneral(); };
   $("#autostart").onchange = (e) => send({ cmd: "autostart", on: e.target.checked });
+  $("#runAsAdmin").onchange = (e) => send({ cmd: "run_as_admin", on: e.target.checked });
   $$("[data-bind]").forEach(el => el.onchange = () => { C[el.dataset.bind] = el.checked; save(); });
   $$("[data-seg]").forEach(seg => $$("button", seg).forEach(b => b.onclick = () => {
     C[seg.dataset.seg] = b.dataset.v; save();
@@ -643,23 +721,36 @@ function keycaps(combo) {
 }
 
 const norm = (c) => c.toLowerCase();
-function combosOf(name) { return C.keys[name] !== undefined ? (Array.isArray(C.keys[name]) ? C.keys[name] : [C.keys[name]]).filter(Boolean) : (S.actions.find(a => a.name === name).defaults || []); }
+// Your own apps join the shortcut list as "app:<index>", keeping their keys in C.apps.
+const isApp = (name) => name.startsWith("app:");
+const appOf = (name) => C.apps[+name.slice(4)];
+const appLabel = (a, i) => "Open " + (a.name.trim() || `app ${i + 1}`);
+function allActions() {
+  return S.actions.concat((C.apps || []).map((a, i) => ({ name: "app:" + i, label: appLabel(a, i), group: "Your apps", defaults: [] })));
+}
+function combosOf(name) {
+  if (isApp(name)) return ((appOf(name) || {}).keys || []).filter(Boolean);
+  return C.keys[name] !== undefined ? (Array.isArray(C.keys[name]) ? C.keys[name] : [C.keys[name]]).filter(Boolean) : (S.actions.find(a => a.name === name).defaults || []);
+}
 function setCombos(name, list) {
+  if (isApp(name)) { appOf(name).keys = list; return; }
   const d = S.actions.find(a => a.name === name).defaults;
   if (list.length === d.length && list.every((c, i) => c === d[i])) delete C.keys[name]; else C.keys[name] = list;
 }
 function ownerOf(combo, except) {
-  for (const a of S.actions) if (a.name !== except && combosOf(a.name).some(c => norm(c) === norm(combo))) return a;
+  for (const a of allActions()) if (a.name !== except && combosOf(a.name).some(c => norm(c) === norm(combo))) return a;
   return null;
 }
 
 function renderKeys() {
+  renderApps();
   const q = $("#ksearch").value.trim().toLowerCase();
   const box = $("#keyGroups");
   box.innerHTML = "";
-  const groups = [...new Set(S.actions.map(a => a.group))];
+  const acts0 = allActions();
+  const groups = [...new Set(acts0.map(a => a.group))];
   for (const g of groups) {
-    const acts = S.actions.filter(a => a.group === g && (!q || a.label.toLowerCase().includes(q) || combosOf(a.name).some(c => c.toLowerCase().includes(q))));
+    const acts = acts0.filter(a => a.group === g && (!q || a.label.toLowerCase().includes(q) || combosOf(a.name).some(c => c.toLowerCase().includes(q))));
     if (!acts.length) continue;
     const h = document.createElement("h2"); h.textContent = g; box.appendChild(h);
     const card = document.createElement("div"); card.className = "card";
@@ -671,7 +762,7 @@ function renderKeys() {
 
 function keyRow(a) {
   const list = combosOf(a.name);
-  const custom = C.keys[a.name] !== undefined;
+  const custom = !isApp(a.name) && C.keys[a.name] !== undefined;
   const row = document.createElement("div");
   row.className = "krow" + (custom ? " custom" : "");
   row.dataset.name = a.name;
@@ -704,7 +795,7 @@ function keyRow(a) {
     const l = combosOf(a.name).slice(); l.splice(+b.dataset.del, 1);
     setCombos(a.name, l); delete rowMsg[a.name]; save(); renderKeys(); refreshKeyRefs();
   });
-  $(".reset", row).onclick = () => { delete C.keys[a.name]; delete rowMsg[a.name]; save(); renderKeys(); refreshKeyRefs(); };
+  $(".reset", row).onclick = () => { if (isApp(a.name)) setCombos(a.name, []); else delete C.keys[a.name]; delete rowMsg[a.name]; save(); renderKeys(); refreshKeyRefs(); };
   return row;
 }
 
@@ -751,6 +842,113 @@ function wireKeys() {
   $("#ksearch").oninput = () => renderKeys();
   $("#kresetAll").onclick = () => { C.keys = {}; rowMsg = {}; save(); renderKeys(); refreshKeyRefs(); toast("Shortcuts reset"); };
   window.addEventListener("blur", () => { if (recording) stopRecording(); });
+}
+
+// ---------------------------------------------------------------- apps
+let browseSeq = 0;
+const browseWant = new Map();
+
+function renderApps() {
+  const builtin = $("#builtinApps");
+  builtin.innerHTML = "";
+  for (const a of S.actions.filter(a => a.group === "Apps")) builtin.appendChild(keyRow(a));
+
+  const box = $("#customApps");
+  // Don't rebuild under someone typing in a field.
+  const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement : null;
+  const keep = focused && focused.dataset.f ? { i: focused.closest(".appcard").dataset.i, f: focused.dataset.f, s: focused.selectionStart } : null;
+  box.innerHTML = "";
+  if (!C.apps.length) box.innerHTML = `<div class="empty" style="margin-bottom:10px">No apps yet. Add one to open it with a shortcut.</div>`;
+  C.apps.forEach((app, i) => {
+    const card = document.createElement("div");
+    card.className = "card appcard"; card.dataset.i = i;
+    card.innerHTML = `<div class="fields">
+        <input class="input" data-f="name" placeholder="Name, e.g. Spotify" value="${esc(app.name)}">
+        <div class="btns"><button class="btn" data-act="test">Test</button><button class="btn" data-act="remove">Remove</button></div>
+        <input class="input path" data-f="path" placeholder="Program, shortcut, file, folder or web address" value="${esc(app.path)}">
+        <div class="btns"><button class="btn primary" data-act="choose">Choose app…</button><button class="btn" data-act="browse">Browse…</button></div>
+        <input class="input" data-f="args" placeholder="Arguments (optional)" value="${esc(app.args)}">
+      </div>`;
+    $$("[data-f]", card).forEach(el => el.oninput = () => {
+      app[el.dataset.f] = el.value; save();
+      if (el.dataset.f === "name") $(".krow .lbl b", card).textContent = appLabel(app, i);
+    });
+    $("[data-act=test]", card).onclick = () => send({ cmd: "test_app", app });
+    $("[data-act=remove]", card).onclick = () => {
+      if (recording) stopRecording();
+      C.apps.splice(i, 1); rowMsg = {}; save(); renderKeys();
+    };
+    $("[data-act=browse]", card).onclick = () => {
+      const id = ++browseSeq;
+      browseWant.set(id, (path) => {
+        if (!path) return;
+        app.path = path;
+        if (!app.name.trim()) app.name = path.split("\\").pop().replace(/\.(exe|lnk|url|bat|cmd|ps1|msc)$/i, "");
+        save(); renderKeys();
+      });
+      send({ cmd: "browse_app", id });
+    };
+    $("[data-act=choose]", card).onclick = () => openPicker((pick) => {
+      app.path = pick.path; app.args = ""; app.name = pick.name;
+      save(); renderKeys();
+    });
+    card.appendChild(keyRow({ name: "app:" + i, label: appLabel(app, i), group: "Your apps", defaults: [] }));
+    box.appendChild(card);
+  });
+  if (keep) {
+    const el = $(`.appcard[data-i="${keep.i}"] [data-f="${keep.f}"]`, box);
+    if (el) { el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch {} }
+  }
+}
+
+// The installed-apps list, fetched once per Settings window.
+let installed = null, pickerCb = null, pickerSel = 0;
+function openPicker(cb) {
+  pickerCb = cb; pickerSel = 0;
+  $("#pickerSearch").value = "";
+  $("#pickerBg").classList.add("show");
+  if (!installed) { $("#pickerList").innerHTML = `<div class="empty" style="padding:12px">Loading your apps…</div>`; send({ cmd: "installed_apps" }); }
+  else renderPicker();
+  setTimeout(() => $("#pickerSearch").focus(), 0);
+}
+function closePicker() { $("#pickerBg").classList.remove("show"); pickerCb = null; }
+function pickerMatches() {
+  const q = $("#pickerSearch").value.trim().toLowerCase();
+  return (installed || []).filter(a => !q || a.name.toLowerCase().includes(q));
+}
+function renderPicker() {
+  const list = pickerMatches();
+  pickerSel = Math.max(0, Math.min(pickerSel, list.length - 1));
+  const box = $("#pickerList");
+  box.innerHTML = list.length ? list.slice(0, 400).map((a, i) => `<button class="item${i === pickerSel ? " sel" : ""}" data-i="${i}">${esc(a.name)}</button>`).join("")
+    : `<div class="empty" style="padding:12px">${installed && installed.length ? "No apps match." : "No apps found."}</div>`;
+  $$(".item", box).forEach(b => b.onclick = () => choosePicked(list[+b.dataset.i]));
+  const sel = $(".item.sel", box); if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+function choosePicked(a) { const cb = pickerCb; closePicker(); if (a && cb) cb(a); }
+
+function wireApps() {
+  $("#addApp").onclick = () => {
+    // Most people want an installed app: pick first, then set the keys.
+    openPicker((pick) => {
+      C.apps.push({ name: pick.name, path: pick.path, args: "", keys: [] });
+      save(); renderKeys();
+      const cards = $$("#customApps .appcard");
+      const last = cards[cards.length - 1];
+      last.scrollIntoView({ block: "nearest" });
+      const add = $(".krow .add", last); if (add) add.click(); // start recording its shortcut
+    });
+  };
+  $("#pickerClose").onclick = closePicker;
+  $("#pickerBg").onclick = (e) => { if (e.target.id === "pickerBg") closePicker(); };
+  $("#pickerSearch").oninput = () => { pickerSel = 0; renderPicker(); };
+  $("#pickerSearch").onkeydown = (e) => {
+    const n = pickerMatches().length;
+    if (e.key === "ArrowDown") { e.preventDefault(); pickerSel = Math.min(n - 1, pickerSel + 1); renderPicker(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); pickerSel = Math.max(0, pickerSel - 1); renderPicker(); }
+    else if (e.key === "Enter") { e.preventDefault(); choosePicked(pickerMatches()[pickerSel]); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePicker(); }
+  };
 }
 
 // ---------------------------------------------------------------- rules
@@ -852,7 +1050,7 @@ function boot() {
   $("#ver").textContent = "Version " + S.version;
   $("#ver2").textContent = S.version;
   $("#cfgPath").textContent = S.configPath;
-  if (!wired) { buildNav(); wireGeneral(); wireLayouts(); wireKeys(); wireRules(); wireAbout(); wired = true; }
+  if (!wired) { buildNav(); wireGeneral(); wireLayouts(); wireKeys(); wireApps(); wireRules(); wireAbout(); wired = true; }
   renderAll();
   show(page);
 }

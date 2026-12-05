@@ -544,7 +544,7 @@ impl Tiler {
         let wid = cur.map(|i| id(self.wins[i].hwnd));
         let eff = self.effective(&mon);
         match a {
-            Action::ToggleEnabled | Action::OpenSettings => {}
+            Action::ToggleEnabled | Action::OpenSettings | Action::Launch(_) | Action::LaunchCustom(_) => {}
             Action::FocusNext | Action::FocusPrev => {
                 let order = self.surface(&mon).order.clone();
                 let mut list: Vec<usize> = order.iter().filter_map(|&x| self.wins.iter().position(|w| id(w.hwnd) == x)).filter(|&i| Self::focusable_now(&self.wins[i])).collect();

@@ -29,6 +29,14 @@ WINDOWS AND DESKTOPS (your KDE window shortcuts)
   Win + Tab ................ next desktop
   Win + G .................. overview (Task View)
 
+APPS
+  Win + Shift + M .......... your email app
+  Win + Shift + B .......... your web browser
+  Win + E .................. File Explorer
+  Win + Enter .............. PowerShell
+  Win + Alt + Enter ........ Command Prompt
+  Add your own apps in Settings > Apps.
+
 Change any of them in Settings > Shortcuts: click + and press the keys.
 
 MOUSE
@@ -46,4 +54,5 @@ SCRIPTING
 
 GOOD TO KNOW
   Windows running as administrator can't be moved by Lattice unless
-  Lattice is also started as administrator - that's a Windows rule.
+  you turn on Settings > General > Run as administrator - that's a
+  Windows rule.

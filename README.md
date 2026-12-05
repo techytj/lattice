@@ -66,9 +66,29 @@ Every monitor, and every virtual desktop, keeps its own layout.
 - **Tiling:** which layouts you cycle through and in what order, the default, previews for 1–6 windows,
   and an automatic layout for each window count (say, Monocle for one window and Columns for 2–3).
 - **Shortcuts:** record, add, remove or reset any shortcut, with clashes flagged.
-- **General:** gaps, pointer-follows-focus, where new windows go, start with Windows.
+- **General:** gaps, pointer-follows-focus, where new windows go, start with Windows, run as administrator.
+- **Apps:** shortcuts that open apps, including your own (see below).
 - **Window rules:** apps that always float or are left alone. You can pick them from your open windows.
 - **Monitors:** how your screens are arranged, and the layout on each.
+
+**Run as administrator** (*Settings → General*, or the tray menu) lets Lattice tile apps that run as
+administrator, such as Task Manager, admin terminals and installers. It also keeps your shortcuts working
+while one of them is in front. Windows asks for permission once when you turn it on. With Start with Windows on,
+Lattice then starts at sign-in through a scheduled task, so you don't get a prompt every time. Without it, Windows
+won't let Lattice move those apps, so they stay floating, and shortcuts are ignored while one has focus.
+
+**App shortcuts** (*Settings → Apps*) open apps from the keyboard:
+
+| Keys | Opens |
+|---|---|
+| `Win+Shift+M` | Your default email app |
+| `Win+Shift+B` | Your default web browser |
+| `Win+E` | File Explorer |
+| `Win+Enter` | PowerShell |
+| `Win+Alt+Enter` | Command Prompt |
+
+Click **Add an app** and pick from your installed apps (the same list as Start's *All apps*, Store apps included),
+then press the keys you want. **Browse…** gives any other program, script, file or folder its own shortcut. Apps always open with your normal rights, even when Lattice runs as administrator.
 
 Changes save straight away to `%APPDATA%\Lattice\config.toml`.
 
@@ -76,7 +96,7 @@ To control Lattice from scripts, AutoHotkey or a Stream Deck, run `lattice.exe -
 
 ## Limits
 
-- Windows running as administrator can't be moved by a normal app. To tile those too, run Lattice as administrator.
+- Windows running as administrator can't be moved by a normal app. To tile those too, turn on *Run as administrator*.
 - Some apps have a minimum size. If a tile is smaller than that, the window will overlap its neighbour.
 
 ## Build
